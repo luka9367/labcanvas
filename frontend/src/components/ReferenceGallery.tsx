@@ -1,415 +1,372 @@
-import { useState, useEffect, useCallback } from 'react'
-import { X, Upload, Image as ImageIcon, Trash2, Search, Loader2, AlertCircle, BookOpen } from 'lucide-react'
-import { referencesApi, galleryApi } from '../services/api'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { BookOpen, Image as ImageIcon, Loader2, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react'
+import { galleryApi, referencesApi } from '../services/api'
+import { useToast } from './Toast'
+import ConfirmDialog from './ConfirmDialog'
 
-interface ReferenceImage {
+interface PickerItem {
   id: string
   name: string
+  subtitle: string
+  thumb: string
+  full: string
   category: string
-  thumbnail_url: string
-  full_url: string
-  created_at: string
-  is_default?: boolean
-  title?: string
-  authors?: string[]
-  year?: string
-  conference?: string
-  tags?: string[]
+  official: boolean
+  isDefault: boolean
 }
 
 interface ReferenceGalleryProps {
   isOpen: boolean
   onClose: () => void
-  onSelect: (imageUrl: string) => void
+  onSelect: (imageUrl: string, name?: string) => void
 }
 
-type TabType = 'gallery' | 'uploaded'
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 export default function ReferenceGallery({ isOpen, onClose, onSelect }: ReferenceGalleryProps) {
-  const [activeTab, setActiveTab] = useState<TabType>('gallery')
-  const [images, setImages] = useState<ReferenceImage[]>([])
-  const [categories, setCategories] = useState<string[]>([])
-  const [selectedCategory, setSelectedCategory] = useState<string>('')
-  const [searchQuery, setSearchQuery] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
-  const [isUploading, setIsUploading] = useState(false)
+  const toast = useToast()
+  const [tab, setTab] = useState<'official' | 'uploads'>('official')
+  const [official, setOfficial] = useState<PickerItem[]>([])
+  const [uploads, setUploads] = useState<PickerItem[]>([])
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [category, setCategory] = useState('all')
+  const [uploading, setUploading] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<PickerItem | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const autoSwitched = useRef(false)
 
-  const loadGalleryImages = useCallback(async () => {
-    setIsLoading(true)
+  const loadOfficial = useCallback(async () => {
+    setLoading(true)
     setError(null)
     try {
-      console.log('Loading gallery images...')
-      const response = await galleryApi.list(selectedCategory || undefined)
-      console.log('Gallery response:', response)
-      
-      // Transform gallery items to ReferenceImage format
-      // Add cache-bust query param to force browser reload after image update
-      const cacheBust = '?v=2'
-      const transformedImages = response.map((item: any) => ({
-        id: item.id,
-        name: item.name || item.title,
-        title: item.title,
-        category: item.category,
-        thumbnail_url: item.thumbnail_url + cacheBust,
-        full_url: item.image_url + cacheBust,
-        created_at: '',
-        is_default: true,
-        authors: item.authors,
-        year: item.year,
-        conference: item.conference,
-        tags: item.tags,
-      }))
-      
-      setImages(transformedImages)
-    } catch (error) {
-      console.error('Failed to load gallery images:', error)
-      setError(error instanceof Error ? error.message : '加载失败')
+      const response = await galleryApi.list()
+      const items = Array.isArray(response) ? response : []
+      if (items.length === 0 && !autoSwitched.current) {
+        autoSwitched.current = true
+        setTab('uploads')
+        return
+      }
+      setOfficial(
+        items.map((item: any) => ({
+          id: item.id,
+          name: item.title || item.name || '参考图',
+          subtitle: [item.year, item.conference].filter(Boolean).join(' · ') || item.category || 'Reference',
+          thumb: item.thumbnail_url || item.image_url || '',
+          full: item.image_url || item.thumbnail_url || '',
+          category: item.category || 'general',
+          official: true,
+          isDefault: false,
+        }))
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '图库加载失败')
     } finally {
-      setIsLoading(false)
+      setLoading(false)
     }
-  }, [selectedCategory])
+  }, [])
 
-  const loadUploadedImages = useCallback(async () => {
-    setIsLoading(true)
+  const loadUploads = useCallback(async () => {
+    setLoading(true)
     setError(null)
     try {
-      console.log('Loading uploaded images...')
-      const response = await referencesApi.list(selectedCategory || undefined)
-      console.log('References response:', response)
-      if (response.success) {
-        setImages(response.images || [])
-        setCategories(response.categories || [])
-      } else {
-        setError('加载失败：服务器返回错误')
-      }
-    } catch (error) {
-      console.error('Failed to load uploaded images:', error)
-      setError(error instanceof Error ? error.message : '加载失败')
+      const response = await referencesApi.list()
+      const images = response?.images || []
+      setUploads(
+        images.map((item: any) => ({
+          id: item.id,
+          name: item.name || '我的参考图',
+          subtitle: `${item.is_default ? '内置参考' : '我的上传'} · ${item.category || 'custom'}`,
+          thumb: item.thumbnail_url || item.full_url || '',
+          full: item.full_url || item.thumbnail_url || '',
+          category: item.category || 'custom',
+          official: false,
+          isDefault: Boolean(item.is_default),
+        }))
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '参考图加载失败')
     } finally {
-      setIsLoading(false)
+      setLoading(false)
     }
-  }, [selectedCategory])
-
-  const loadCategories = useCallback(async () => {
-    try {
-      if (activeTab === 'gallery') {
-        const cats = await galleryApi.getCategories()
-        setCategories(cats)
-      } else {
-        const response = await referencesApi.getCategories()
-        if (response.success) {
-          setCategories(response.categories)
-        }
-      }
-    } catch (error) {
-      console.error('Failed to load categories:', error)
-    }
-  }, [activeTab])
+  }, [])
 
   useEffect(() => {
-    if (isOpen) {
-      loadCategories()
-      if (activeTab === 'gallery') {
-        loadGalleryImages()
-      } else {
-        loadUploadedImages()
-      }
-    }
-  }, [isOpen, activeTab, selectedCategory, loadGalleryImages, loadUploadedImages, loadCategories])
-
-  const handleSearch = useCallback(async () => {
-    if (!searchQuery.trim()) {
-      loadGalleryImages()
-      return
-    }
-    
-    setIsLoading(true)
-    setError(null)
-    try {
-      console.log('Searching gallery...')
-      const response = await galleryApi.search(searchQuery, 20)
-      console.log('Search response:', response)
-      
-      const cacheBust = '?v=2'
-      const transformedImages = response.map((item: any) => ({
-        id: item.id,
-        name: item.name || item.title,
-        title: item.title,
-        category: item.category,
-        thumbnail_url: item.thumbnail_url + cacheBust,
-        full_url: item.image_url + cacheBust,
-        created_at: '',
-        is_default: true,
-        authors: item.authors,
-        year: item.year,
-        conference: item.conference,
-        tags: item.tags,
-      }))
-      
-      setImages(transformedImages)
-    } catch (error) {
-      console.error('Failed to search gallery:', error)
-      setError(error instanceof Error ? error.message : '搜索失败')
-    } finally {
-      setIsLoading(false)
-    }
-  }, [searchQuery, loadGalleryImages])
+    if (!isOpen) return
+    setSearch('')
+    setCategory('all')
+    if (tab === 'official') void loadOfficial()
+    else void loadUploads()
+  }, [isOpen, tab, loadOfficial, loadUploads])
 
   useEffect(() => {
-    const timeoutId = setTimeout(() => {
-      if (activeTab === 'gallery' && searchQuery) {
-        handleSearch()
-      }
-    }, 500)
-    return () => clearTimeout(timeoutId)
-  }, [searchQuery, activeTab, handleSearch])
+    if (!isOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [isOpen, onClose])
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+  const source = tab === 'official' ? official : uploads
+  const categories = useMemo(
+    () => Array.from(new Set(source.map((item) => item.category).filter(Boolean))).sort(),
+    [source]
+  )
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return source.filter((item) => {
+      const matchesCategory = category === 'all' || item.category === category
+      const matchesSearch = !q || `${item.name} ${item.subtitle} ${item.category}`.toLowerCase().includes(q)
+      return matchesCategory && matchesSearch
+    })
+  }, [source, search, category])
+
+  const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
     if (!file) return
-
     if (!file.type.startsWith('image/')) {
-      setUploadError('请选择图片文件')
+      toast.error('请选择图片文件（PNG、JPG、WebP 等）')
       return
     }
-
-    if (file.size > 10 * 1024 * 1024) {
-      setUploadError('图片大小不能超过 10MB')
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast.error('图片不能超过 10 MB')
       return
     }
-
-    setIsUploading(true)
-    setUploadError(null)
-
+    setUploading(true)
     try {
-      console.log('Uploading file:', file.name)
-      const response = await referencesApi.upload(file, file.name.replace(/\.[^/.]+$/, ''), 'custom')
-      console.log('Upload response:', response)
-      if (response.success) {
-        setActiveTab('uploaded')
-        await loadUploadedImages()
-      } else {
-        setUploadError(response.message || '上传失败')
-      }
-    } catch (error) {
-      console.error('Failed to upload image:', error)
-      setUploadError(error instanceof Error ? error.message : '上传失败')
+      const name = file.name.replace(/\.[^.]+$/, '')
+      const response = await referencesApi.upload(file, name, 'custom')
+      if (response?.success === false) throw new Error(response.message || '上传失败')
+      toast.success('参考图已上传')
+      await loadUploads()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '上传失败，请稍后重试')
     } finally {
-      setIsUploading(false)
-      e.target.value = ''
+      setUploading(false)
     }
   }
 
-  const handleDelete = async (id: string, isDefault?: boolean) => {
-    if (isDefault) {
-      alert('官方参考图片不能删除')
-      return
-    }
-    if (!confirm('确定要删除这张图片吗？')) return
-
+  const confirmDelete = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
     try {
-      await referencesApi.delete(id)
-      await loadUploadedImages()
-    } catch (error) {
-      console.error('Failed to delete image:', error)
-      alert('删除失败：' + (error instanceof Error ? error.message : '未知错误'))
+      await referencesApi.delete(deleteTarget.id)
+      setUploads((prev) => prev.filter((item) => item.id !== deleteTarget.id))
+      setDeleteTarget(null)
+      toast.success('参考图已删除')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '删除失败')
+    } finally {
+      setDeleting(false)
     }
   }
-
-  const filteredImages = activeTab === 'uploaded' && !searchQuery
-    ? images.filter(img => img.name.toLowerCase().includes(searchQuery.toLowerCase()))
-    : images
 
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-5xl max-h-[85vh] flex flex-col m-4">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b">
-          <div className="flex items-center gap-4">
-            <h2 className="text-xl font-semibold text-gray-900">参考图片素材库</h2>
-            {/* Tabs */}
-            <div className="flex bg-gray-100 rounded-lg p-1">
-              <button
-                onClick={() => setActiveTab('gallery')}
-                className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                  activeTab === 'gallery'
-                    ? 'bg-white text-primary-600 shadow-sm'
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <BookOpen className="w-4 h-4" />
-                  官方图库
-                </span>
-              </button>
-              <button
-                onClick={() => setActiveTab('uploaded')}
-                className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                  activeTab === 'uploaded'
-                    ? 'bg-white text-primary-600 shadow-sm'
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <ImageIcon className="w-4 h-4" />
-                  我的上传
-                </span>
-              </button>
-            </div>
+    <div
+      className="fixed inset-0 z-[130] flex items-end justify-center bg-ink/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reference-picker-title"
+        className="flex max-h-[92dvh] w-full max-w-5xl animate-fade-up flex-col overflow-hidden rounded-t-2xl border border-line bg-white shadow-lift sm:max-h-[86vh] sm:rounded-2xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
+          <div>
+            <p className="eyebrow">Reference picker</p>
+            <h2 id="reference-picker-title" className="mt-1 text-lg font-extrabold tracking-[-0.01em] text-ink">
+              选择参考图
+            </h2>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-gray-100 rounded-full transition-colors"
-          >
-            <X className="w-5 h-5 text-gray-500" />
+          <button type="button" onClick={onClose} className="icon-btn" aria-label="关闭素材库">
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Toolbar */}
-        <div className="flex items-center gap-4 px-6 py-3 border-b bg-gray-50">
-          {/* Search */}
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={activeTab === 'gallery' ? "搜索论文、作者、标签..." : "搜索图片..."}
-              className="w-full pl-10 pr-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
-            />
+        <div className="flex flex-col gap-3 border-b border-line px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div className="inline-flex w-fit rounded-xl border border-line bg-paper p-1">
+            <button
+              type="button"
+              onClick={() => setTab('official')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                tab === 'official' ? 'bg-white text-ink shadow-sm' : 'text-ink-soft hover:text-ink'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              官方图库
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('uploads')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                tab === 'uploads' ? 'bg-white text-ink shadow-sm' : 'text-ink-soft hover:text-ink'
+              }`}
+            >
+              <ImageIcon className="h-3.5 w-3.5" />
+              参考图
+            </button>
           </div>
 
-          {/* Category filter */}
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
-          >
-            <option value="">所有分类</option>
-            {categories.map(cat => (
-              <option key={cat} value={cat}>{cat}</option>
-            ))}
-          </select>
-
-          {/* Upload button - only show in uploaded tab */}
-          {activeTab === 'uploaded' && (
-            <label className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 cursor-pointer transition-colors disabled:opacity-50">
-              <Upload className="w-4 h-4" />
-              <span>{isUploading ? '上传中...' : '上传'}</span>
+          <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+            <div className="relative min-w-0 flex-1 sm:max-w-[230px]">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
               <input
-                type="file"
-                accept="image/*"
-                onChange={handleFileUpload}
-                className="hidden"
-                disabled={isUploading}
+                ref={searchRef}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="搜索标题、会议或标签"
+                className="field h-9 py-0 pl-8 text-xs"
               />
-            </label>
-          )}
+            </div>
+            <select
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              className="field h-9 w-auto py-0 text-xs"
+              aria-label="按分类筛选"
+            >
+              <option value="all">全部分类</option>
+              {categories.map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+            {tab === 'uploads' && (
+              <>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(event) => void handleUpload(event)}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={uploading}
+                  className="btn-secondary h-9 px-3 text-xs"
+                >
+                  {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                  {uploading ? '上传中…' : '上传图片'}
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
-        {/* Error messages */}
-        {(error || uploadError) && (
-          <div className="px-6 py-2 bg-red-50 border-b">
-            <div className="flex items-center gap-2 text-red-600 text-sm">
-              <AlertCircle className="w-4 h-4" />
-              <span>{error || uploadError}</span>
+        <div className="min-h-[280px] flex-1 overflow-y-auto p-5 sm:p-6">
+          {loading ? (
+            <div className="flex flex-col items-center justify-center py-16 text-ink-soft">
+              <Loader2 className="h-6 w-6 animate-spin text-accent" />
+              <p className="mt-3 text-[13px]">正在加载素材…</p>
             </div>
-          </div>
-        )}
-
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-6">
-          {isLoading ? (
-            <div className="flex flex-col items-center justify-center py-12">
-              <Loader2 className="w-8 h-8 animate-spin text-primary-600 mb-4" />
-              <p className="text-gray-500">加载中...</p>
+          ) : error ? (
+            <div className="flex flex-col items-center justify-center py-14 text-center">
+              <p className="text-sm font-bold text-ink">加载失败</p>
+              <p className="mt-1.5 max-w-sm text-[12.5px] text-ink-soft">{error}</p>
+              <button
+                type="button"
+                onClick={() => (tab === 'official' ? void loadOfficial() : void loadUploads())}
+                className="btn-secondary mt-4"
+              >
+                <RefreshCw className="h-4 w-4" />
+                重试
+              </button>
             </div>
-          ) : filteredImages.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-gray-400">
-              <ImageIcon className="w-12 h-12 mb-4" />
-              <p>暂无图片</p>
-              {activeTab === 'uploaded' ? (
-                <p className="text-sm mt-1">点击上方上传按钮添加参考图片</p>
-              ) : (
-                <p className="text-sm mt-1">尝试其他搜索关键词</p>
-              )}
-              {error && (
-                <button
-                  onClick={activeTab === 'gallery' ? loadGalleryImages : loadUploadedImages}
-                  className="mt-4 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700"
-                >
-                  重试
+          ) : filtered.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-14 text-center">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-paper text-ink-muted">
+                <ImageIcon className="h-5 w-5" />
+              </span>
+              <p className="mt-4 text-sm font-bold text-ink">
+                {search ? '没有匹配的参考图' : tab === 'official' ? '官方图库暂时为空' : '还没有参考图'}
+              </p>
+              <p className="mt-1.5 max-w-sm text-[12.5px] leading-5 text-ink-soft">
+                {search
+                  ? '试试更短的关键词，或切换分类查看全部素材。'
+                  : tab === 'official'
+                    ? '当前部署未加载官方图库，你可以在「参考图」中添加自己的参考图片。'
+                    : '上传一张论文插图或风格参考，后续生成时会自动参考它的构图与风格。'}
+              </p>
+              {tab === 'uploads' && (
+                <button type="button" onClick={() => fileRef.current?.click()} className="btn-primary mt-4">
+                  <Upload className="h-4 w-4" />
+                  上传图片
                 </button>
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {filteredImages.map((image) => (
-                <div
-                  key={image.id}
-                  className="group relative aspect-[4/3] rounded-lg overflow-hidden border hover:border-primary-500 transition-colors cursor-pointer bg-gray-100"
-                  onClick={() => onSelect(image.full_url)}
-                >
-                  <img
-                    src={image.thumbnail_url}
-                    alt={image.name}
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      console.error('Failed to load image:', image.thumbnail_url)
-                      e.currentTarget.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"%3E%3Crect width="100" height="100" fill="%23f3f4f6"/%3E%3Ctext x="50" y="50" text-anchor="middle" dy=".3em" fill="%239ca3af" font-size="12"%3E加载失败%3C/text%3E%3C/svg%3E'
-                    }}
-                  />
-                  
-                  {/* Overlay */}
-                  <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-                    <span className="text-white text-sm font-medium">选择</span>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+              {filtered.map((item) => (
+                <div key={item.id} className="group relative overflow-hidden rounded-xl border border-line bg-white transition hover:border-accent/50 hover:shadow-card">
+                  <button
+                    type="button"
+                    onClick={() => onSelect(item.full, item.name)}
+                    className="block w-full text-left"
+                    aria-label={`使用参考图 ${item.name}`}
+                  >
+                    <div className="aspect-[4/3] overflow-hidden bg-paper">
+                      {item.thumb ? (
+                        <img
+                          src={item.thumb}
+                          alt={item.name}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-ink-muted">
+                          <ImageIcon className="h-6 w-6" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="p-2.5">
+                      <p className="line-clamp-2 text-[11.5px] font-bold leading-4 text-ink">{item.name}</p>
+                      <p className="mt-1 truncate text-[10px] text-ink-muted">{item.subtitle}</p>
+                    </div>
+                  </button>
+                  <div className="pointer-events-none absolute inset-x-2.5 bottom-[52px] flex justify-end opacity-0 transition group-hover:opacity-100">
+                    <span className="pointer-events-auto rounded-lg bg-ink px-2 py-1 text-[10px] font-bold text-white">选择</span>
                   </div>
-                  
-                  {/* Delete button - only for uploaded images */}
-                  {activeTab === 'uploaded' && !image.is_default && (
+                  {!item.official && !item.isDefault && (
                     <button
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleDelete(image.id, image.is_default)
-                      }}
-                      className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600"
+                      type="button"
+                      onClick={() => setDeleteTarget(item)}
+                      className="absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-white/95 text-ink-soft opacity-0 shadow-sm transition hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100"
+                      aria-label={`删除 ${item.name}`}
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   )}
-                  
-                  {/* Info overlay for gallery items */}
-                  <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-3">
-                    <p className="text-white text-xs font-medium line-clamp-2">{image.name}</p>
-                    {image.year && image.conference && (
-                      <p className="text-white/70 text-xs mt-1">{image.year} · {image.conference}</p>
-                    )}
-                    {image.tags && image.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-1 mt-1">
-                        {image.tags.slice(0, 3).map((tag, idx) => (
-                          <span key={idx} className="text-[10px] px-1.5 py-0.5 bg-white/20 text-white rounded">
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
                 </div>
               ))}
             </div>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="px-6 py-3 border-t bg-gray-50 text-sm text-gray-500 flex justify-between">
-          <span>共 {filteredImages.length} 张图片</span>
-          {activeTab === 'gallery' && <span>官方图库 · 256 张学术论文插图</span>}
+        <div className="flex items-center justify-between border-t border-line bg-paper/60 px-5 py-3 text-[11px] text-ink-muted sm:px-6">
+          <span>共 {filtered.length} 张参考图</span>
+          <span className="hidden sm:inline">选择后将作为生成参考图</span>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="删除这张参考图？"
+        description={deleteTarget ? `「${deleteTarget.name}」将从你的上传素材中移除。` : undefined}
+        confirmLabel="删除"
+        loading={deleting}
+        onConfirm={() => void confirmDelete()}
+        onClose={() => { if (!deleting) setDeleteTarget(null) }}
+      />
     </div>
   )
 }

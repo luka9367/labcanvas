@@ -1,4 +1,4 @@
-# NanaDraw Startup Script for Windows PowerShell
+# LabCanvas Startup Script for Windows PowerShell
 
 $ErrorActionPreference = "Stop"
 
@@ -9,7 +9,7 @@ $Red = "Red"
 $Cyan = "Cyan"
 
 Write-Host "========================================" -ForegroundColor $Cyan
-Write-Host "       NanaDraw 启动脚本" -ForegroundColor $Cyan
+Write-Host "       LabCanvas 启动脚本" -ForegroundColor $Cyan
 Write-Host "========================================" -ForegroundColor $Cyan
 Write-Host ""
 
@@ -94,7 +94,7 @@ Write-Host "安装后端依赖..." -ForegroundColor $Yellow
 & $venvPip install -q -r requirements.txt
 
 # Create necessary directories
-$dirs = @("data", "data\projects", "static", "static\gallery", "static\bioicons", "static\bioicons\svgs")
+$dirs = @("app\data", "app\data\projects", "app\static", "app\static\gallery", "app\static\bioicons", "app\static\bioicons\svgs")
 foreach ($dir in $dirs) {
     $path = Join-Path $RootDir\backend $dir
     if (-not (Test-Path $path)) {
@@ -149,7 +149,7 @@ Set-Location $RootDir\frontend
 
 Write-Host ""
 Write-Host "========================================" -ForegroundColor $Cyan
-Write-Host "  NanaDraw 正在运行！" -ForegroundColor $Green
+Write-Host "  LabCanvas 正在运行！" -ForegroundColor $Green
 Write-Host "========================================" -ForegroundColor $Cyan
 Write-Host ""
 Write-Host "  前端地址: http://localhost:3001" -ForegroundColor $Cyan

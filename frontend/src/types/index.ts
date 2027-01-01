@@ -1,11 +1,21 @@
+export type GenerationMode = 'auto' | 'draft' | 'generate' | 'assembly'
+
+export interface ProjectDiagramData {
+  xml?: string
+  image_url?: string
+  mode?: GenerationMode
+  prompt?: string
+  [key: string]: unknown
+}
+
 export interface Project {
   id: string
   name: string
-  description?: string
+  description?: string | null
   created_at: string
   updated_at: string
-  thumbnail?: string
-  diagram_data?: any
+  thumbnail?: string | null
+  diagram_data?: ProjectDiagramData | null
 }
 
 export interface Settings {
@@ -25,7 +35,12 @@ export interface Settings {
   language: string
 }
 
-export type GenerationMode = 'auto' | 'draft' | 'generate' | 'assembly'
+export interface SettingsPayload {
+  success: boolean
+  settings: Settings
+  api_key_configured?: boolean
+  image_key_configured?: boolean
+}
 
 export interface GenerateRequest {
   prompt: string
@@ -35,22 +50,33 @@ export interface GenerateRequest {
   language: string
 }
 
-export interface GenerateResponse {
-  success: boolean
-  message: string
-  data?: {
-    xml?: string
-    image_url?: string
-    mode?: string
-    [key: string]: any
-  }
-}
-
 export interface GalleryImage {
   id: string
   name: string
-  url: string
-  format: string
+  title?: string
+  authors?: string[]
+  year?: string
+  conference?: string
+  category?: string
+  thumbnail_url?: string
+  image_url?: string
+  url?: string
+  tags?: string[]
+  paper_url?: string
+  code_url?: string
+  project_url?: string
+  abstract?: string
+  style_description?: string
+}
+
+export interface ReferenceImage {
+  id: string
+  name: string
+  category: string
+  thumbnail_url: string
+  full_url: string
+  created_at?: string
+  is_default?: boolean
 }
 
 export interface BioIcon {
@@ -71,5 +97,22 @@ export interface GenerationStep {
   label: string
   status: 'pending' | 'running' | 'complete' | 'error'
   message?: string
-  detail?: string
+}
+
+export interface ProjectListResponse {
+  success: boolean
+  projects: Project[]
+  total: number
+}
+
+export interface ProjectDetailResponse {
+  success: boolean
+  project?: Project
+  message?: string
+}
+
+export interface TestConnectionResponse {
+  success: boolean
+  message: string
+  latency_ms?: number
 }

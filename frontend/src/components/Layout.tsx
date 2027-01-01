@@ -1,151 +1,162 @@
-import { Outlet, Link, useLocation } from 'react-router-dom'
-import { useState, useEffect } from 'react'
-import { 
-  Home, 
-  Settings, 
-  Image, 
-  FolderOpen, 
-  Menu,
-  X,
-  Sparkles,
-  Wand2,
-  Palette,
-  Rocket
-} from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Link, Outlet, useLocation } from 'react-router-dom'
+import { ArrowUpRight, Image as ImageIcon, LayoutDashboard, Menu, Plus, Settings as SettingsIcon, X } from 'lucide-react'
 import { useApp } from '../contexts/AppContext'
-import VersionUpdateModal from './VersionUpdateModal'
+import Logo from './Logo'
+
+const NAV_ITEMS = [
+  { path: '/', label: '工作台', hint: 'Workspace', icon: LayoutDashboard },
+  { path: '/gallery', label: '素材库', hint: 'References', icon: ImageIcon },
+  { path: '/settings', label: '设置', hint: 'Settings', icon: SettingsIcon },
+]
 
 export default function Layout() {
   const location = useLocation()
-  const { sidebarOpen, setSidebarOpen } = useApp()
-  const [versionModalOpen, setVersionModalOpen] = useState(false)
+  const { apiKeyConfigured, settingsLoaded } = useApp()
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
 
-  const navItems = [
-    { path: '/', icon: Home, label: '首页' },
-    { path: '/editor', icon: Wand2, label: '创作' },
-    { path: '/gallery', icon: Image, label: '素材库' },
-    { path: '/settings', icon: Settings, label: '设置' },
-  ]
-
-  // Close sidebar when navigating on mobile
   useEffect(() => {
-    if (window.innerWidth < 768) {
-      setSidebarOpen(false)
-    }
-  }, [location.pathname, setSidebarOpen])
+    setDrawerOpen(false)
+  }, [location.pathname])
 
-  // Close sidebar when version modal opens
   useEffect(() => {
-    if (versionModalOpen) {
-      setSidebarOpen(false)
+    scrollRef.current?.scrollTo({ top: 0 })
+  }, [location.pathname])
+
+  useEffect(() => {
+    if (!drawerOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDrawerOpen(false)
     }
-  }, [versionModalOpen, setSidebarOpen])
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [drawerOpen])
+
+  const isActive = (path: string) => {
+    if (path === '/') return location.pathname === '/'
+    return location.pathname === path || location.pathname.startsWith(`${path}/`)
+  }
+
+  const statusDot = !settingsLoaded
+    ? 'bg-ink-muted/50 animate-soft-pulse'
+    : apiKeyConfigured
+      ? 'bg-emerald-500'
+      : 'bg-amber-500'
 
   return (
-    <div className="flex h-screen bg-gray-50 overflow-hidden">
-      <VersionUpdateModal isOpen={versionModalOpen} onClose={() => setVersionModalOpen(false)} />
-
-      {/* Mobile overlay */}
-      {sidebarOpen && (
-        <div 
-          className="fixed inset-0 bg-black/40 z-40 md:hidden"
-          onClick={() => setSidebarOpen(false)}
+    <div className="flex h-dvh overflow-hidden bg-paper text-ink">
+      {drawerOpen && (
+        <button
+          type="button"
+          aria-label="关闭侧边栏"
+          className="fixed inset-0 z-40 bg-ink/40 backdrop-blur-[2px] lg:hidden"
+          onClick={() => setDrawerOpen(false)}
         />
       )}
 
-      {/* Sidebar */}
       <aside
-        className={`${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        } fixed md:static inset-y-0 left-0 w-64 bg-white border-r border-gray-200 flex flex-col transition-transform duration-300 z-50 md:translate-x-0 ${
-          sidebarOpen ? 'md:w-64' : 'md:w-0 md:overflow-hidden'
+        className={`fixed inset-y-0 left-0 z-50 flex w-[252px] shrink-0 flex-col border-r border-line bg-[#F1EEE7] px-4 pb-5 pt-5 transition-transform duration-300 ease-out lg:static lg:translate-x-0 ${
+          drawerOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {/* Logo */}
-        <div className="p-4 border-b border-gray-200">
-          <Link to="/" className="flex items-center gap-2 text-primary-600">
-            <Sparkles className="w-8 h-8" />
-            <span className="text-xl font-bold">LabCanvas</span>
+        <div className="flex items-start justify-between">
+          <Link to="/" className="rounded-xl px-1 py-0.5" aria-label="LabCanvas 首页">
+            <Logo />
           </Link>
-          <p className="text-xs text-gray-500 mt-1">AI驱动的学术绘图工具</p>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(false)}
+            className="icon-btn -mr-1 -mt-1 lg:hidden"
+            aria-label="关闭菜单"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
+        <p className="mt-2.5 px-1 text-[11px] font-medium leading-4 tracking-[0.02em] text-ink-soft/80">
+          AI figure studio for researchers
+        </p>
 
-        {/* Navigation */}
-        <nav className="flex-1 p-4 space-y-1">
-          {navItems.map((item) => {
-            const Icon = item.icon
-            const isActive = location.pathname === item.path || 
-              (item.path !== '/' && location.pathname.startsWith(item.path))
-            
+        <Link to="/editor" className="btn-primary mt-6 w-full justify-between px-4 py-3">
+          <span className="inline-flex items-center gap-2">
+            <Plus className="h-4 w-4" />
+            新建图表
+          </span>
+          <span className="font-mono text-[10px] font-medium tracking-wider text-white/65">NEW</span>
+        </Link>
+
+        <p className="eyebrow mt-7 px-2">Workspace</p>
+        <nav className="mt-2 space-y-1" aria-label="主导航">
+          {NAV_ITEMS.map(({ path, label, hint, icon: Icon }) => {
+            const active = isActive(path)
             return (
               <Link
-                key={item.path}
-                to={item.path}
-                onClick={() => window.innerWidth < 768 && setSidebarOpen(false)}
-                className={`sidebar-item ${isActive ? 'active' : ''} md:text-sm`}
+                key={path}
+                to={path}
+                className={`group flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] font-bold transition ${
+                  active
+                    ? 'border border-line bg-white text-ink shadow-[0_2px_8px_-4px_rgba(20,22,26,.2)]'
+                    : 'border border-transparent text-ink-soft hover:bg-white/50 hover:text-ink'
+                }`}
               >
-                <Icon className="w-5 h-5" />
-                <span>{item.label}</span>
+                <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-accent' : 'text-ink-muted group-hover:text-ink-soft'}`} />
+                <span>{label}</span>
+                <span className="ml-auto font-mono text-[9px] font-medium uppercase tracking-[0.12em] text-ink-muted/70">{hint}</span>
               </Link>
             )
           })}
-
-          {/* Version update entry */}
-          <button
-            onClick={() => setVersionModalOpen(true)}
-            className="sidebar-item w-full text-left mt-2"
-          >
-            <Rocket className="w-5 h-5" />
-            <span>版本更新</span>
-            <span className="ml-auto px-1.5 py-0.5 rounded text-[10px] font-bold bg-primary-100 text-primary-600">
-              v1.2.0
-            </span>
-          </button>
         </nav>
 
-        {/* Footer */}
-        <div className="p-4 border-t border-gray-200 space-y-2">
-          <button
-            onClick={() => setVersionModalOpen(true)}
-            className="flex items-center gap-2 text-xs text-gray-500 hover:text-primary-600 transition-colors w-full"
+        <div className="mt-auto">
+          <Link
+            to="/settings"
+            className="block rounded-2xl border border-line bg-white/70 p-3.5 transition hover:border-ink/20 hover:bg-white"
           >
-            <Rocket className="w-3.5 h-3.5" />
-            <span>LabCanvas v1.2.0</span>
-          </button>
-          <div className="flex items-center gap-2 text-xs text-gray-500">
-            <Palette className="w-4 h-4" />
-            <span>Powered by 智谱AI</span>
+            <div className="flex items-center gap-2">
+              <span className={`h-2 w-2 rounded-full ${statusDot}`} />
+              <span className="text-xs font-bold text-ink">
+                {!settingsLoaded ? '正在检查模型服务…' : apiKeyConfigured ? '免费模型已就绪' : 'API Key 未配置'}
+              </span>
+              <ArrowUpRight className="ml-auto h-3.5 w-3.5 text-ink-muted" />
+            </div>
+            <p className="mt-1.5 text-[11px] leading-[1.55] text-ink-soft/85">
+              {apiKeyConfigured
+                ? 'GLM-4-Flash · CogView-3-Flash，仅使用免费模型。'
+                : '配置智谱 AI Key 后即可开始生成。'}
+            </p>
+          </Link>
+          <div className="mt-3.5 flex items-center justify-between px-1 font-mono text-[9.5px] uppercase tracking-[0.12em] text-ink-muted/75">
+            <span>LabCanvas v0.20.0</span>
+            <span>Local data</span>
           </div>
         </div>
       </aside>
 
-      {/* Main content */}
-      <main className="flex-1 flex flex-col overflow-hidden min-w-0">
-        {/* Header */}
-        <header className="h-14 bg-white border-b border-gray-200 flex items-center px-3 md:px-4 shrink-0">
-          <button
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="p-2 -ml-2 hover:bg-gray-100 rounded-lg transition-colors"
-          >
-            {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
-          
-          <div className="ml-3 md:ml-4 flex items-center gap-2 text-gray-600 min-w-0">
-            <FolderOpen className="w-4 h-4 shrink-0" />
-            <span className="text-sm truncate">
-              {location.pathname === '/' ? '首页' : 
-               location.pathname.startsWith('/editor') ? '编辑器' :
-               location.pathname === '/gallery' ? '素材库' :
-               location.pathname === '/settings' ? '设置' : ''}
-            </span>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-line/80 bg-paper/95 px-3 backdrop-blur lg:hidden">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="icon-btn"
+              aria-label="打开菜单"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <Link to="/" className="rounded-lg px-1 py-1" aria-label="LabCanvas 首页">
+              <Logo />
+            </Link>
           </div>
+          <Link to="/settings" className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-[11px] font-bold text-ink-soft">
+            <span className={`h-1.5 w-1.5 rounded-full ${statusDot}`} />
+            {!settingsLoaded ? '检查中' : apiKeyConfigured ? '模型已就绪' : '需配置 Key'}
+          </Link>
         </header>
 
-        {/* Page content */}
-        <div className="flex-1 overflow-auto min-w-0">
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
           <Outlet />
         </div>
-      </main>
+      </div>
     </div>
   )
 }

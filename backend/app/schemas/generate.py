@@ -1,12 +1,12 @@
 """Schemas for generation endpoints."""
 
 from typing import Literal, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class GenerateRequest(BaseModel):
     """Request schema for generation."""
-    prompt: str
+    prompt: str = Field(min_length=1, max_length=8000)
     mode: Literal["auto", "draft", "generate", "assembly"] = "auto"
     reference_image: Optional[str] = None  # base64 encoded image
     style_reference: Optional[str] = None

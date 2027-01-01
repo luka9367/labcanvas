@@ -1,182 +1,172 @@
-# NanaDraw
+# LabCanvas
 
-AI 驱动的学术绘图工具，将论文中的方法描述转换为可编辑的流程图。
+**把论文里的方法描述，变成可编辑的流程图、架构图与高保真插图。**
 
-## 功能特性
+LabCanvas 是一个面向科研人员的 AI 图表工作台：输入一段方法描述，即可通过智谱 AI 免费模型生成可继续编辑的 draw.io 流程图，或直接生成 publication-ready 的插图与信息图。内置项目管理、参考图库、PNG / SVG / XML 导出与 API Key 安全配置。
 
-- **多种生成模式**：草稿模式、生成模式、组装模式、自动模式
-- **AI 驱动**：使用智谱 AI (GLM-4-Flash, CogView-3-Flash) 免费模型
-- **可编辑图表**：集成 draw.io 编辑器，支持完全自定义
-- **素材库**：内置科学图标库和参考图片库
-- **项目管理**：保存和管理多个绘图项目
+![LabCanvas workspace](docs/screenshots/home.webp)
+
+## 功能
+
+- **四种生成方式**：自动（AI 选择合适路径）、草稿（可编辑 draw.io XML）、图像（CogView 高保真插图）、组装（结构化拼装）
+- **真正可用的编辑器**：draw.io 嵌入编辑器 + 超时兜底与重试；无网络环境或加载失败时给出明确说明，不无限转圈
+- **项目管理**：生成后自动保存到工作台，支持继续编辑、重命名、删除、从项目链接直接打开
+- **导出**：PNG、SVG、draw.io XML；图像模式支持 PNG 下载
+- **参考图**：从内置参考图库 / 论文图库中选择，或上传自己的参考图（PNG / JPG / WebP，≤ 8 MB）
+- **素材库**：按分类、关键词筛选；预览论文插图与元数据；管理上传的参考图
+- **设置**：API Key 仅保存在服务端并以掩码回显；支持测试连接、清除密钥
+- **仅使用免费模型**：固定 GLM-4-Flash + CogView-3-Flash，不调用付费模型
+- **响应式**：桌面端三栏工作区，移动端抽屉导航与纵向编辑器布局
+
+## 界面预览
+
+| Workspace | Figure editor |
+| --- | --- |
+| ![Workspace](docs/screenshots/home.webp) | ![Figure editor](docs/screenshots/editor.webp) |
+| ![Reference library](docs/screenshots/gallery.webp) | ![Settings](docs/screenshots/settings.webp) |
 
 ## 快速开始
 
-### 环境要求
+环境要求：**Python 3.10+**（推荐 3.12）、**Node.js 18+**（推荐 20+）。
 
-- Python 3.9+
-- Node.js 18+
-- Windows / Linux / macOS
-
-### 安装
-
-**Windows:**
-```powershell
-# 克隆或解压项目后，运行安装脚本
-.\scripts\install.ps1
-```
-
-**Linux/Mac:**
-```bash
-# 克隆或解压项目后，运行安装脚本
-chmod +x scripts/install.sh
-./scripts/install.sh
-```
-
-### 启动
-
-**Windows:**
-```powershell
-.\scripts\start.ps1
-# 或双击 start.bat
-```
-
-**Linux/Mac:**
-```bash
-./start.sh
-# 或
-./scripts/start.sh
-```
-
-启动后访问：
-- 前端界面：http://localhost:3001
-- 后端 API：http://localhost:8001
-- API 文档：http://localhost:8001/docs
-
-### 配置 API Key
-
-1. 访问 http://localhost:3001/settings
-2. 填入您的智谱 AI API Key
-3. 点击保存
-
-获取智谱 AI API Key：[bigmodel.cn](https://bigmodel.cn)
-
-## 使用指南
-
-### 1. 创建新项目
-
-- 点击"新建项目"或进入编辑器页面
-- 输入项目名称
-- 选择生成模式
-
-### 2. 选择生成模式
-
-- **自动模式**：AI 自动选择最佳生成方式
-- **草稿模式**：生成可编辑的流程图草图，适合快速构思
-- **生成模式**：直接生成高保真图像，适合灵感探索
-- **组装模式**：结构化组装高质量图表，适合正式发表
-
-### 3. 输入描述
-
-在输入框中描述您想要的图表，例如：
-
-```
-生成一个机器学习训练流程图，包含：
-1. 数据预处理（数据清洗、特征工程）
-2. 模型训练（神经网络训练）
-3. 模型评估（准确率、召回率）
-4. 模型部署（API服务）
-```
-
-### 4. 编辑和导出
-
-- 使用 draw.io 编辑器修改生成的图表
-- 支持导出为 PNG、SVG、XML 格式
-
-## 项目结构
-
-```
-nanadraw/
-├── backend/              # FastAPI 后端
-│   ├── app/
-│   │   ├── api/         # API 端点
-│   │   ├── core/        # 核心配置
-│   │   ├── schemas/     # 数据模型
-│   │   └── services/    # 业务逻辑
-│   │       └── pipeline/# 生成管道
-│   ├── data/            # 数据存储
-│   ├── static/          # 静态资源
-│   └── requirements.txt # Python 依赖
-├── frontend/            # React 前端
-│   ├── src/
-│   │   ├── components/  # 组件
-│   │   ├── pages/       # 页面
-│   │   ├── services/    # API 服务
-│   │   └── types/       # TypeScript 类型
-│   └── package.json     # Node 依赖
-└── scripts/             # 启动脚本
-```
-
-## 技术栈
-
-- **后端**：FastAPI + Python 3.9+
-- **前端**：React + TypeScript + Tailwind CSS + Vite
-- **编辑器**：draw.io (diagrams.net)
-- **AI 模型**：智谱 AI (GLM-4-Flash, CogView-3-Flash)
-
-## API 说明
-
-### 生成接口
+### 方式一：单服务运行（推荐，一条命令访问）
 
 ```bash
-POST /api/v1/generate
-{
-  "prompt": "生成一个神经网络架构图",
-  "mode": "draft",
-  "language": "zh"
-}
+# 1. 构建前端并同步到后端静态目录
+cd frontend
+npm ci
+npm run build:app     # tsc + vite build + 同步到 backend/app/static
+
+# 2. 启动后端（同时托管前端页面）
+cd ../backend
+pip install -r requirements.txt
+uvicorn app.main:app --host 0.0.0.0 --port 8001
 ```
 
-### 项目管理
+打开 <http://localhost:8001>。前端路由（`/editor`、`/gallery`、`/settings` 等）由后端自动回退到 `index.html`，刷新与直接访问均不会 404。
+
+### 方式二：前后端开发模式
 
 ```bash
-GET    /api/v1/projects          # 列出项目
-POST   /api/v1/projects          # 创建项目
-GET    /api/v1/projects/{id}     # 获取项目
-PUT    /api/v1/projects/{id}     # 更新项目
-DELETE /api/v1/projects/{id}     # 删除项目
-```
-
-### 设置管理
-
-```bash
-GET  /api/v1/settings            # 获取设置
-POST /api/v1/settings            # 更新设置
-```
-
-## 开发
-
-### 后端开发
-
-```bash
+# 终端 A：后端（8001）
 cd backend
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8001
-```
 
-### 前端开发
-
-```bash
+# 终端 B：前端（3001，/api 与 /static 代理到 8001）
 cd frontend
 npm install
 npm run dev
 ```
 
-## 许可证
+打开 <http://localhost:3001>。
 
-MIT License
+### 配置模型 API Key
 
-## 致谢
+1. 访问 [bigmodel.cn](https://bigmodel.cn) 注册并创建一个 API Key
+2. 打开 LabCanvas 的 **设置** 页面，粘贴 Key 并保存
+3. 点击 **测试连接**，状态显示“已配置”即可开始生成
 
-- [draw.io](https://www.diagrams.net/) - 强大的图表编辑器
-- [智谱 AI](https://bigmodel.cn/) - 提供大模型能力
+> 说明：未配置 Key 时，**草稿模式**仍可使用基础模板回退生成；完整的 AI 规划、图像生成与组装需要配置 Key。API Key 只保存在服务端的 `backend/app/data/settings.json` 中（已加入 `.gitignore`），不会写入浏览器缓存，也不会通过接口明文返回。
+
+## Docker 部署
+
+```bash
+docker build -t labcanvas .
+docker run --rm -p 8001:8001 --name labcanvas labcanvas
+```
+
+打开 <http://localhost:8001>。如需持久化项目与上传的参考图，可挂载数据目录：
+
+```bash
+docker run --rm -p 8001:8001 -v labcanvas-data:/app/backend/app/data labcanvas
+```
+
+## 部署到云平台
+
+### 单服务（Render / 任意容器平台）
+
+- 使用仓库根目录的 `Dockerfile` 部署，或使用 `backend/render.yaml`（Root Directory 设为 `backend`）
+- 启动命令：`uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- 生产环境可设置 `CORS_ALLOW_ALL=true`（分域部署时）或 `CORS_ORIGINS=https://your-frontend.example`
+- 静态资源（含已构建前端与图库）随 `backend/app/static` 一起部署；镜像/服务为单实例，数据存储在本地 JSON 文件
+
+### 前后端分离（Vercel + Render）
+
+1. 先把后端部署到 Render，获得地址
+2. 修改 `frontend/vercel.json` 中的 `REPLACE_WITH_RENDER_URL` 为实际后端地址（`/api/:path*` 会被反向代理）
+3. 在 Vercel 导入 `frontend` 目录，构建命令 `npm run build`，输出目录 `dist`
+
+## 配置项
+
+| 环境变量 | 说明 | 默认值 |
+| --- | --- | --- |
+| `LLM_API_KEY` | 初始文本 / 图像 API Key 回退值 | 空 |
+| `LLM_BASE_URL` | 智谱 AI API Base URL | `https://open.bigmodel.cn/api/paas/v4` |
+| `CORS_ALLOW_ALL` | 允许所有跨域来源 | 关闭 |
+| `CORS_ORIGINS` | 允许的跨域来源（逗号分隔） | localhost / diagrams.net |
+| `GALLERY_CDN_BASE` | 素材图 CDN 前缀（可选） | 空 |
+
+> 模型选择由服务端固定为免费模型：文本 / 组件 `glm-4-flash`，图像 `cogview-3-flash`。
+
+## 项目结构
+
+```text
+.
+├── backend/
+│   ├── app/
+│   │   ├── api/v1/endpoints/   # generate / projects / settings / gallery / references / ...
+│   │   ├── services/           # prompt、quality、pipeline、gallery、settings 等
+│   │   ├── static/             # 已构建前端 + gallery 图片 + favicon
+│   │   └── data/               # 运行数据（projects / references / settings，默认不入库）
+│   ├── tests/                  # pytest 接口与 SPA 回退测试
+│   ├── requirements.txt
+│   └── render.yaml
+├── frontend/
+│   ├── src/
+│   │   ├── pages/              # Home / Editor / Gallery / Settings / NotFound
+│   │   ├── components/         # Layout、DrawIOEditor、ReferenceGallery、Toast、ConfirmDialog…
+│   │   ├── contexts/           # AppContext
+│   │   └── services/api.ts
+│   ├── scripts/sync-static.mjs # 构建产物同步到 backend/app/static
+│   └── package.json
+├── docs/screenshots/
+├── Dockerfile
+└── README.md
+```
+
+## 测试与构建检查
+
+```bash
+# 后端接口 / SPA 回退 / 设置掩码 / 项目 CRUD 测试
+cd backend
+python -m pytest -q tests/test_api.py
+
+# 前端类型检查 + 生产构建
+cd frontend
+npm run build
+```
+
+## API 摘要
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/api/v1/generate/stream` | SSE 流式生成（`auto` / `draft` / `generate` / `assembly`） |
+| `GET / POST` | `/api/v1/projects` | 项目列表 / 新建项目 |
+| `GET / PUT / DELETE` | `/api/v1/projects/{id}` | 获取 / 保存 / 删除项目（含 `diagram_data`） |
+| `GET / POST` | `/api/v1/settings` | 获取（掩码）/ 更新设置 |
+| `POST` | `/api/v1/settings/test` | 测试当前 Key 是否可用 |
+| `GET` | `/api/v1/gallery` | 论文图库列表（支持 `?category=`） |
+| `GET / POST / DELETE` | `/api/v1/references` | 内置参考图与上传参考图管理 |
+| `GET` | `/health` | 健康检查 |
+
+## 已知边界与说明
+
+- **draw.io 编辑器**通过 `embed.diagrams.net` 加载（可用 `VITE_DRAWIO_URL` 覆盖）。若网络不可达，编辑器会在 12 秒后显示明确错误与重试入口，并提示通过右上角「导出」下载 `.drawio` 文件；图像模式不依赖 draw.io。
+- **单租户设计**：项目、设置与 API Key 保存在服务端本地文件中，适合个人或小团队自托管；若要公开多用户访问，请在前面增加身份认证并隔离用户数据。
+- **图库数量**：仓库自带的 `backend/app/static/gallery/` 包含全部参考图；若部署时该目录为空，素材库会展示友好的空状态，仍可使用上传的参考图。
+- 本项目仅使用智谱 AI 免费模型；模型输出质量受上游服务影响，生成后可随时导出到 draw.io 进一步精修。
+
+## License
+
+[MIT](LICENSE)

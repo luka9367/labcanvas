@@ -1,0 +1,11 @@
+.git
+.github
+frontend/node_modules
+frontend/dist
+backend/.venv
+backend/app/data/settings.json
+backend/app/data/projects/*.json
+**/__pycache__
+**/*.pyc
+*.log
+样张

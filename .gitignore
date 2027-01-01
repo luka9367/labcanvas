@@ -72,3 +72,13 @@ Thumbs.db
 # cpolar local config (contains auth token)
 .cpolar/
 
+
+# Runtime data (kept local, not pushed)
+backend/app/data/settings.json
+backend/app/data/projects/*.json
+!backend/app/data/projects/.gitkeep
+
+# TypeScript incremental / generated files
+*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts

@@ -1,4 +1,4 @@
-# NanaDraw Installation Script for Windows PowerShell
+# LabCanvas Installation Script for Windows PowerShell
 
 $ErrorActionPreference = "Stop"
 
@@ -9,7 +9,7 @@ $Red = "Red"
 $Cyan = "Cyan"
 
 Write-Host "========================================" -ForegroundColor $Cyan
-Write-Host "     NanaDraw 安装脚本" -ForegroundColor $Cyan
+Write-Host "     LabCanvas 安装脚本" -ForegroundColor $Cyan
 Write-Host "========================================" -ForegroundColor $Cyan
 Write-Host ""
 
@@ -44,9 +44,9 @@ Write-Host ""
 # Create directories
 Write-Host "创建项目目录..." -ForegroundColor $Cyan
 $dirs = @(
-    "backend\data\projects",
-    "backend\static\gallery",
-    "backend\static\bioicons\svgs"
+    "backend\app\data\projects",
+    "backend\app\static\gallery",
+    "backend\app\static\bioicons\svgs"
 )
 foreach ($dir in $dirs) {
     $path = Join-Path $RootDir $dir
@@ -87,7 +87,7 @@ Write-Host "创建启动快捷方式..." -ForegroundColor $Cyan
 # Create a simple batch file for easy startup
 $batchContent = @"
 @echo off
-echo Starting NanaDraw...
+echo Starting LabCanvas...
 powershell -ExecutionPolicy Bypass -File "%~dp0scripts\start.ps1"
 pause
 "@

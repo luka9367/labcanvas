@@ -4,6 +4,10 @@
     {
       "source": "/api/:path*",
       "destination": "https://REPLACE_WITH_RENDER_URL/api/:path*"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
     }
   ],
   "buildCommand": "npm run build",

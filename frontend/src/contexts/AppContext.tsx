@@ -1,170 +1,81 @@
-import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react'
-import type { Project, Settings, GenerationMode, GenerationStep } from '../types'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { settingsApi } from '../services/api'
+import type { GenerationMode, Settings } from '../types'
 
-// Local storage keys
-const STORAGE_KEYS = {
-  SETTINGS: 'labcanvas_settings',
-  GENERATION_MODE: 'labcanvas_generation_mode',
-  SIDEBAR_OPEN: 'labcanvas_sidebar_open',
-}
-
-// Safe localStorage access
-const storage = {
-  get: (key: string, defaultValue: any = null) => {
-    try {
-      const item = localStorage.getItem(key)
-      return item ? JSON.parse(item) : defaultValue
-    } catch {
-      return defaultValue
-    }
-  },
-  set: (key: string, value: any) => {
-    try {
-      localStorage.setItem(key, JSON.stringify(value))
-    } catch (e) {
-      console.warn('Failed to save to localStorage:', e)
-    }
-  },
-  remove: (key: string) => {
-    try {
-      localStorage.removeItem(key)
-    } catch (e) {
-      console.warn('Failed to remove from localStorage:', e)
-    }
-  },
-}
+const MODE_KEY = 'labcanvas_generation_mode'
 
 interface AppContextType {
-  // Settings
   settings: Settings | null
-  setSettings: (settings: Settings) => void
-  
-  // Current project
-  currentProject: Project | null
-  setCurrentProject: (project: Project | null) => void
-  
-  // Generation state
-  isGenerating: boolean
-  setIsGenerating: (value: boolean) => void
-  generationProgress: string
-  setGenerationProgress: (value: string) => void
-  generationSteps: GenerationStep[]
-  setGenerationSteps: (steps: GenerationStep[]) => void
-  abortController: AbortController | null
-  setAbortController: (ctrl: AbortController | null) => void
-  
-  // UI state
-  sidebarOpen: boolean
-  setSidebarOpen: (value: boolean) => void
-  activePanel: string | null
-  setActivePanel: (value: string | null) => void
-  
-  // Generation mode
+  apiKeyConfigured: boolean
+  imageKeyConfigured: boolean
+  settingsLoaded: boolean
+  refreshSettings: () => Promise<void>
   generationMode: GenerationMode
   setGenerationMode: (mode: GenerationMode) => void
-  
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined)
 
-export function AppProvider({ children }: { children: ReactNode }) {
-  // Initialize state from localStorage
-  const [settings, setSettingsState] = useState<Settings | null>(() => 
-    storage.get(STORAGE_KEYS.SETTINGS, null)
-  )
-  const [currentProject, setCurrentProject] = useState<Project | null>(null)
-  const [isGenerating, setIsGenerating] = useState(false)
-  const [generationProgress, setGenerationProgress] = useState('')
-  const [generationSteps, setGenerationSteps] = useState<GenerationStep[]>([])
-  const [abortController, setAbortController] = useState<AbortController | null>(null)
-  const [sidebarOpen, setSidebarOpenState] = useState<boolean>(() => {
-    const stored = storage.get(STORAGE_KEYS.SIDEBAR_OPEN, null)
-    if (stored !== null) return stored
-    // Default closed on small screens
-    return typeof window !== 'undefined' ? window.innerWidth >= 768 : true
-  })
-  const [activePanel, setActivePanel] = useState<string | null>(null)
-  const [generationMode, setGenerationModeState] = useState<GenerationMode>(() => 
-    storage.get(STORAGE_KEYS.GENERATION_MODE, 'auto')
-  )
-
-  // Persist settings to localStorage (excluding sensitive data)
-  const setSettings = useCallback((newSettings: Settings) => {
-    // Remove sensitive fields before storing
-    const settingsToStore = { ...newSettings }
-    delete (settingsToStore as any).llm_api_key
-    delete (settingsToStore as any).image_api_key
-    delete (settingsToStore as any).vision_api_key
-    delete (settingsToStore as any).mineru_token
-    
-    setSettingsState(newSettings)
-    storage.set(STORAGE_KEYS.SETTINGS, settingsToStore)
-  }, [])
-
-  // Persist sidebar state
-  const setSidebarOpen = useCallback((value: boolean) => {
-    setSidebarOpenState(value)
-    storage.set(STORAGE_KEYS.SIDEBAR_OPEN, value)
-  }, [])
-
-  // Persist generation mode
-  const setGenerationMode = useCallback((mode: GenerationMode) => {
-    setGenerationModeState(mode)
-    storage.set(STORAGE_KEYS.GENERATION_MODE, mode)
-  }, [])
-
-  // Load settings from API on mount
-  useEffect(() => {
-    const loadSettings = async () => {
-      try {
-        const { settingsApi } = await import('../services/api')
-        const response = await settingsApi.get()
-        if (response.success && response.settings) {
-          // Merge with local settings (keeping sensitive data)
-          setSettingsState(prev => ({
-            ...prev,
-            ...response.settings,
-          }))
-        }
-      } catch (error) {
-        console.error('Failed to load settings:', error)
-      }
-    }
-    loadSettings()
-  }, [])
-
-  return (
-    <AppContext.Provider
-      value={{
-        settings,
-        setSettings,
-        currentProject,
-        setCurrentProject,
-        isGenerating,
-        setIsGenerating,
-        generationProgress,
-        setGenerationProgress,
-        generationSteps,
-        setGenerationSteps,
-        abortController,
-        setAbortController,
-        sidebarOpen,
-        setSidebarOpen,
-        activePanel,
-        setActivePanel,
-        generationMode,
-        setGenerationMode,
-      }}
-    >
-      {children}
-    </AppContext.Provider>
-  )
+function readStoredMode(): GenerationMode {
+  try {
+    const value = localStorage.getItem(MODE_KEY)
+    if (value === 'auto' || value === 'draft' || value === 'generate' || value === 'assembly') return value
+  } catch {
+    /* storage may be unavailable */
+  }
+  return 'auto'
 }
 
-export function useApp() {
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [apiKeyConfigured, setApiKeyConfigured] = useState(false)
+  const [imageKeyConfigured, setImageKeyConfigured] = useState(false)
+  const [settingsLoaded, setSettingsLoaded] = useState(false)
+  const [generationMode, setGenerationModeState] = useState<GenerationMode>(readStoredMode)
+
+  const refreshSettings = useCallback(async () => {
+    try {
+      const response = await settingsApi.get()
+      if (response.success) {
+        setSettings(response.settings)
+        setApiKeyConfigured(Boolean(response.api_key_configured ?? response.settings.llm_api_key))
+        setImageKeyConfigured(Boolean(response.image_key_configured ?? response.settings.image_api_key))
+      }
+    } catch {
+      // Keep the last known state; pages surface connectivity issues where relevant.
+    } finally {
+      setSettingsLoaded(true)
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshSettings()
+  }, [refreshSettings])
+
+  const setGenerationMode = useCallback((mode: GenerationMode) => {
+    setGenerationModeState(mode)
+    try {
+      localStorage.setItem(MODE_KEY, mode)
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  const value = useMemo<AppContextType>(() => ({
+    settings,
+    apiKeyConfigured,
+    imageKeyConfigured,
+    settingsLoaded,
+    refreshSettings,
+    generationMode,
+    setGenerationMode,
+  }), [settings, apiKeyConfigured, imageKeyConfigured, settingsLoaded, refreshSettings, generationMode, setGenerationMode])
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>
+}
+
+export function useApp(): AppContextType {
   const context = useContext(AppContext)
-  if (context === undefined) {
-    throw new Error('useApp must be used within an AppProvider')
-  }
+  if (!context) throw new Error('useApp must be used within AppProvider')
   return context
 }

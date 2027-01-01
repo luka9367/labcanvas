@@ -27,8 +27,18 @@ def ensure_projects_dir():
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _validate_project_id(project_id: str) -> None:
+    """Reject ids that could escape the projects directory."""
+    if not uuid.UUID(project_id):
+        raise HTTPException(status_code=400, detail="Invalid project id")
+
+
 def get_project_path(project_id: str) -> Path:
     """Get path to project file."""
+    try:
+        _validate_project_id(project_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid project id")
     return PROJECTS_DIR / f"{project_id}.json"
 
 

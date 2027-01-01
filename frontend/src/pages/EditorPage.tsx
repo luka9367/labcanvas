@@ -1,714 +1,994 @@
-import { useState, useRef, useEffect } from 'react'
-import { useParams, useNavigate, useLocation } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
-  Send,
-  Image as ImageIcon,
-  Wand2,
-  FileCode,
-  Puzzle,
-  Download,
-  Save,
-  Loader2,
-  Upload,
-  Library,
+  AlertCircle,
+  ArrowLeft,
+  ArrowUpRight,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  Download,
+  FileCode,
+  Image as ImageIcon,
+  Library,
+  Loader2,
+  Puzzle,
+  Save,
+  Sparkles,
+  Square,
+  Upload,
+  Wand2,
+  X,
   XCircle,
-  Circle,
-  Ban,
 } from 'lucide-react'
 import { generateApi, projectsApi } from '../services/api'
 import { useApp } from '../contexts/AppContext'
-import type { GenerationMode, GenerationStep } from '../types'
-import DrawIOEditor from '../components/DrawIOEditor'
+import { useToast } from '../components/Toast'
+import DrawIOEditor, { type DrawIOEditorHandle } from '../components/DrawIOEditor'
 import ReferenceGallery from '../components/ReferenceGallery'
+import type { GenerationMode, GenerationStep, ProjectDiagramData } from '../types'
+
+const DEFAULT_NAME = '未命名图表'
+const MAX_REFERENCE_BYTES = 8 * 1024 * 1024
+
+const MODE_OPTIONS: { id: GenerationMode; label: string; sub: string; icon: typeof Wand2 }[] = [
+  { id: 'auto', label: '自动', sub: '智能选择', icon: Wand2 },
+  { id: 'draft', label: '草稿', sub: '可编辑流程图', icon: FileCode },
+  { id: 'generate', label: '图像', sub: '高保真插图', icon: ImageIcon },
+  { id: 'assembly', label: '组装', sub: '结构化图表', icon: Puzzle },
+]
+
+const MODE_LABELS: Record<GenerationMode, string> = {
+  auto: '自动',
+  draft: '草稿',
+  generate: '图像',
+  assembly: '组装',
+}
+
+const QUICK_PROMPTS = [
+  {
+    label: 'RAG 方法流程',
+    text: '生成一张 Retrieval-Augmented Generation (RAG) 方法流程图，从左到右包含：文档切分与向量化、向量检索、上下文构建、大模型生成、引用校验五个模块，简洁学术风格。',
+  },
+  {
+    label: '模型训练流程',
+    text: '生成一个机器学习训练流程图，包含数据预处理、模型训练、模型评估和模型部署四个阶段，横向布局，简洁学术风格。',
+  },
+]
+
+const STEP_LABELS: Record<string, string> = {
+  analyzing: '分析需求',
+  planning: '分析需求并规划结构',
+  generating: '生成内容中',
+  enhancing: '图像后处理增强',
+  quality_check: '质量校验',
+  quality_report: '质量评估完成',
+  blueprint: '创建结构蓝图',
+  components: '生成组件元素',
+  assembly: '组装最终图表',
+  image: '生成概念预览图',
+  complete: '完成',
+  finished: '完成',
+}
+
+interface LiveStep extends GenerationStep {
+  key: string
+}
+
+interface EditorLocationState {
+  initialPrompt?: string
+  initialMode?: GenerationMode
+  selectedReferenceImage?: string
+  referenceImageName?: string
+}
+
+interface ReferenceState {
+  preview: string
+  base64: string
+  name?: string
+}
+
+function formatClock(date: Date): string {
+  return new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(date)
+}
+
+function formatServerTime(value?: string): string {
+  if (!value) return ''
+  const normalized = /Z$|[+-]\d{2}:?\d{2}$/.test(value) ? value : `${value}Z`
+  const date = new Date(normalized)
+  if (Number.isNaN(date.getTime())) return ''
+  return formatClock(date)
+}
+
+function deriveProjectName(prompt: string): string {
+  const firstLine = prompt.trim().split('\n')[0].replace(/\s+/g, ' ').trim()
+  if (!firstLine) return DEFAULT_NAME
+  return firstLine.length > 26 ? `${firstLine.slice(0, 26)}…` : firstLine
+}
+
+function sanitizeFileName(name: string): string {
+  const clean = name.trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ')
+  return (clean || 'labcanvas-figure').slice(0, 60)
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(new Error('图片读取失败'))
+    reader.readAsDataURL(blob)
+  })
+}
+
+function triggerDownload(url: string, filename: string, revoke = false) {
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  anchor.click()
+  window.setTimeout(() => {
+    document.body.removeChild(anchor)
+    if (revoke) URL.revokeObjectURL(url)
+  }, 200)
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  triggerDownload(url, filename, true)
+}
+
+async function downloadImageSource(source: string, filename: string) {
+  if (source.startsWith('data:') || source.startsWith('blob:')) {
+    triggerDownload(source, filename)
+    return
+  }
+  try {
+    const response = await fetch(source)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const blob = await response.blob()
+    downloadBlob(blob, filename)
+  } catch {
+    window.open(source, '_blank', 'noopener')
+    throw new Error('浏览器无法直接下载远程图片，已在新标签页打开，请手动保存')
+  }
+}
+
+function finishRunning(steps: LiveStep[]): LiveStep[] {
+  return steps.map((step) => (step.status === 'running' ? { ...step, status: 'complete' as const } : step))
+}
+
+function applyLiveEvent(prev: LiveStep[], data: any): LiveStep[] {
+  const stepId = String(data?.step ?? data?.name ?? '').trim()
+  if (!stepId) return prev
+  const message = typeof data?.message === 'string' ? data.message.trim() : ''
+  const key = `${stepId}-${prev.length}`
+
+  if (stepId === 'mode_selected') {
+    const selected = MODE_LABELS[data?.mode as GenerationMode]
+    return [
+      ...finishRunning(prev),
+      { key, id: stepId, label: selected ? `已选择「${selected}」模式` : '已选择生成模式', status: 'complete' },
+    ]
+  }
+  if (stepId === 'error' || data?.status === 'error') {
+    return [...finishRunning(prev), { key, id: 'error', label: message || '生成失败', status: 'error' }]
+  }
+  if (stepId === 'complete' || stepId === 'finished') {
+    return finishRunning(prev)
+  }
+
+  const isMilestone = stepId.endsWith('_complete') || stepId === 'prompt_ready' || stepId === 'quality_report'
+  const label = message || STEP_LABELS[stepId] || stepId
+  if (isMilestone) {
+    const baseId = stepId.replace(/_complete$/, '')
+    const runningIndex = prev.findIndex(
+      (step) => step.status === 'running' && (step.id === stepId || step.id === baseId)
+    )
+    if (runningIndex >= 0) {
+      return prev.map((step, index) =>
+        index === runningIndex ? { ...step, id: stepId, label, status: 'complete' } : step
+      )
+    }
+    return [...finishRunning(prev), { key, id: stepId, label, status: 'complete' }]
+  }
+
+  const trackable = ['planning', 'generating', 'enhancing', 'quality_check', 'blueprint', 'components', 'assembly', 'image']
+  if (trackable.includes(stepId) || stepId.startsWith('iteration')) {
+    const runningIndex = prev.findIndex((step) => step.id === stepId && step.status === 'running')
+    if (runningIndex >= 0) {
+      return prev.map((step, index) => (index === runningIndex ? { ...step, label } : step))
+    }
+    return [...finishRunning(prev), { key, id: stepId, label, status: 'running' }]
+  }
+  return [...finishRunning(prev), { key, id: stepId, label, status: 'running' }]
+}
+
+async function readSseStream(response: Response, onEvent: (data: any) => void) {
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error('当前浏览器不支持流式响应')
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const handleLine = (line: string) => {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('data:')) return
+    const payload = trimmed.slice(5).trim()
+    if (!payload || payload === '[DONE]') return
+    try {
+      onEvent(JSON.parse(payload))
+    } catch {
+      /* ignore malformed events */
+    }
+  }
+  while (true) {
+    const { done, value } = await reader.read()
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
+    let newlineIndex = buffer.indexOf('\n')
+    while (newlineIndex >= 0) {
+      handleLine(buffer.slice(0, newlineIndex))
+      buffer = buffer.slice(newlineIndex + 1)
+      newlineIndex = buffer.indexOf('\n')
+    }
+    if (done) break
+  }
+  if (buffer.trim()) handleLine(buffer)
+}
 
 export default function EditorPage() {
-  const { projectId } = useParams()
+  const { projectId: routeProjectId } = useParams<{ projectId?: string }>()
   const navigate = useNavigate()
   const location = useLocation()
-  const {
-    isGenerating,
-    setIsGenerating,
-    generationProgress,
-    setGenerationProgress,
-    generationSteps,
-    setGenerationSteps,
-    abortController,
-    setAbortController,
-    generationMode,
-    setGenerationMode,
-  } = useApp()
+  const toast = useToast()
+  const { generationMode, setGenerationMode, apiKeyConfigured, settingsLoaded } = useApp()
 
+  const [projectId, setProjectId] = useState<string | null>(routeProjectId ?? null)
+  const [projectName, setProjectName] = useState(DEFAULT_NAME)
   const [prompt, setPrompt] = useState('')
-  const [referenceImage, setReferenceImage] = useState<string | null>(null)
-  const [generatedXml, setGeneratedXml] = useState<string | null>(null)
-  const [generatedImage, setGeneratedImage] = useState<string | null>(null)
-  const [projectName, setProjectName] = useState('未命名项目')
-  const [isGalleryOpen, setIsGalleryOpen] = useState(false)
+  const [xml, setXml] = useState<string | null>(null)
+  const [imageUrl, setImageUrl] = useState<string | null>(null)
+  const [reference, setReference] = useState<ReferenceState | null>(null)
+  const [loadingReference, setLoadingReference] = useState(false)
+  const [galleryOpen, setGalleryOpen] = useState(false)
+
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [progressMessage, setProgressMessage] = useState('')
+  const [steps, setSteps] = useState<LiveStep[]>([])
+  const [generationError, setGenerationError] = useState<string | null>(null)
+
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [savedAt, setSavedAt] = useState<string | null>(null)
+  const [loadingProject, setLoadingProject] = useState(Boolean(routeProjectId))
+  const [projectError, setProjectError] = useState<string | null>(null)
+  const [exportOpen, setExportOpen] = useState(false)
+
+  const editorRef = useRef<DrawIOEditorHandle>(null)
+  const promptRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const editorRef = useRef<any>(null)
+  const abortRef = useRef<AbortController | null>(null)
+  const loadedProjectRef = useRef<string | null>(null)
+  const mode: GenerationMode = generationMode
 
-  // Load project if editing existing
-  useEffect(() => {
-    if (projectId) {
-      projectsApi.get(projectId).then(response => {
-        if (response.success && response.project) {
-          setProjectName(response.project.name)
-          if (response.project.diagram_data?.xml) {
-            setGeneratedXml(response.project.diagram_data.xml)
-          }
-        }
-      })
-    }
-  }, [projectId])
-
-  // Handle reference image passed from GalleryPage
-  useEffect(() => {
-    const state = location.state as { selectedReferenceImage?: string; referenceImageName?: string } | null
-    if (state?.selectedReferenceImage) {
-      setReferenceImage(state.selectedReferenceImage)
-      // Clear state after reading to avoid re-applying on refresh
-      navigate(location.pathname, { replace: true, state: {} })
-    }
-  }, [location.state, location.pathname, navigate])
-
-  const modes: { id: GenerationMode; label: string; icon: any; description: string }[] = [
-    { 
-      id: 'auto', 
-      label: '自动', 
-      icon: Wand2,
-      description: 'AI自动选择最佳生成方式'
-    },
-    { 
-      id: 'draft', 
-      label: '草稿', 
-      icon: FileCode,
-      description: '生成可编辑的流程图草图'
-    },
-    { 
-      id: 'generate', 
-      label: '生成', 
-      icon: ImageIcon,
-      description: '直接生成高保真图像'
-    },
-    { 
-      id: 'assembly', 
-      label: '组装', 
-      icon: Puzzle,
-      description: '结构化组装高质量图表'
-    },
-  ]
-
-  // Step definitions for each generation mode
-  const MODE_STEPS: Record<string, { id: string; label: string }[]> = {
-    auto: [
-      { id: 'analyzing', label: '分析需求并选择最佳生成模式' },
-      { id: 'mode_selected', label: '确认生成模式' },
-    ],
-    draft: [
-      { id: 'analyzing', label: '分析需求' },
-      { id: 'plan', label: '生成结构计划' },
-      { id: 'xml', label: '生成 draw.io XML 流程图' },
-      { id: 'complete', label: '完成生成' },
-    ],
-    generate: [
-      { id: 'planning', label: '分析需求并优化提示词' },
-      { id: 'generating', label: '生成高保真图像' },
-      { id: 'enhancing', label: '图像后处理增强' },
-      { id: 'quality_check', label: '光影质量校验' },
-      { id: 'complete', label: '完成生成' },
-    ],
-    assembly: [
-      { id: 'analyzing', label: '分析需求' },
-      { id: 'plan', label: '生成设计方案' },
-      { id: 'image', label: '生成概念预览图' },
-      { id: 'blueprint', label: '创建结构蓝图' },
-      { id: 'components', label: '生成组件元素' },
-      { id: 'assembly', label: '组装最终图表' },
-      { id: 'complete', label: '完成生成' },
-    ],
-  }
-
-  const initializeSteps = (mode: GenerationMode): GenerationStep[] => {
-    const defs = MODE_STEPS[mode] || MODE_STEPS.auto
-    return defs.map((s, i) => ({
-      id: s.id,
-      label: s.label,
-      status: (i === 0 ? 'running' : 'pending') as GenerationStep['status'],
-      message: i === 0 ? '正在处理...' : undefined,
-    }))
-  }
-
-  const updateStepStatus = (
-    steps: GenerationStep[],
-    stepId: string,
-    status: GenerationStep['status'],
-    message?: string
-  ): GenerationStep[] => {
-    let found = false
-    const updated = steps.map((s) => {
-      if (s.id === stepId) {
-        found = true
-        return { ...s, status, message: message || s.message }
+  const applyReferenceFromUrl = useCallback(
+    async (url: string, name?: string) => {
+      setLoadingReference(true)
+      try {
+        const response = await fetch(url)
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const blob = await response.blob()
+        if (!blob.type.startsWith('image/')) throw new Error('不是有效的图片文件')
+        const dataUrl = await blobToDataUrl(blob)
+        setReference({ preview: dataUrl, base64: dataUrl.split(',')[1] || '', name })
+      } catch (error) {
+        toast.error(error instanceof Error ? `参考图加载失败：${error.message}` : '参考图加载失败')
+      } finally {
+        setLoadingReference(false)
       }
-      return s
-    })
-    // If step not found, append it
-    if (!found) {
-      updated.push({ id: stepId, label: message || stepId, status, message })
+    },
+    [toast]
+  )
+
+  const resetEditor = useCallback(() => {
+    loadedProjectRef.current = null
+    setProjectId(null)
+    setProjectName(DEFAULT_NAME)
+    setPrompt('')
+    setXml(null)
+    setImageUrl(null)
+    setReference(null)
+    setSteps([])
+    setProgressMessage('')
+    setGenerationError(null)
+    setProjectError(null)
+    setSaveState('idle')
+    setSavedAt(null)
+    setLoadingProject(false)
+  }, [])
+
+  const loadProject = useCallback(async (id: string) => {
+    setLoadingProject(true)
+    setProjectError(null)
+    try {
+      const response = await projectsApi.get(id)
+      if (!response.success || !response.project) throw new Error('项目不存在或已被删除')
+      const project = response.project
+      const data: ProjectDiagramData =
+        project.diagram_data && typeof project.diagram_data === 'object' ? project.diagram_data : {}
+      const savedXml =
+        typeof data.xml === 'string' && data.xml.trim().startsWith('<') ? data.xml : null
+      const savedImage = typeof data.image_url === 'string' ? data.image_url : ''
+      const savedMode = data.mode as GenerationMode | undefined
+      loadedProjectRef.current = project.id
+      setProjectId(project.id)
+      setProjectName(project.name || DEFAULT_NAME)
+      setPrompt(project.description || data.prompt || '')
+      setXml(savedXml)
+      setImageUrl(savedImage || null)
+      setReference(null)
+      setSteps([])
+      setProgressMessage('')
+      setGenerationError(null)
+      if (savedMode && MODE_LABELS[savedMode]) setGenerationMode(savedMode)
+      setSaveState('saved')
+      setSavedAt(formatServerTime(project.updated_at))
+    } catch (error) {
+      loadedProjectRef.current = null
+      setProjectId(null)
+      setProjectError(error instanceof Error ? error.message : '项目加载失败')
+    } finally {
+      setLoadingProject(false)
     }
-    return updated
+  }, [setGenerationMode])
+
+  useEffect(() => {
+    if (routeProjectId) {
+      if (loadedProjectRef.current !== routeProjectId) void loadProject(routeProjectId)
+    } else if (loadedProjectRef.current) {
+      resetEditor()
+    }
+  }, [routeProjectId, loadProject, resetEditor])
+
+  useEffect(() => {
+    const state = location.state as EditorLocationState | null
+    if (!state) return
+    if (typeof state.initialPrompt === 'string' && state.initialPrompt.trim()) {
+      setPrompt(state.initialPrompt)
+    }
+    if (state.initialMode && MODE_LABELS[state.initialMode]) {
+      setGenerationMode(state.initialMode)
+    }
+    if (typeof state.selectedReferenceImage === 'string' && state.selectedReferenceImage) {
+      void applyReferenceFromUrl(state.selectedReferenceImage, state.referenceImageName)
+    }
+    navigate(location.pathname, { replace: true, state: null })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key])
+
+  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      toast.error('请选择图片文件（PNG、JPG、WebP 等）')
+      return
+    }
+    if (file.size > MAX_REFERENCE_BYTES) {
+      toast.error('参考图不能超过 8 MB')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const dataUrl = String(reader.result)
+      setReference({ preview: dataUrl, base64: dataUrl.split(',')[1] || '', name: file.name })
+    }
+    reader.onerror = () => toast.error('图片读取失败，请重试')
+    reader.readAsDataURL(file)
   }
 
-  const parseSSEStream = async (
-    reader: ReadableStreamDefaultReader<Uint8Array>,
-    onChunk: (data: any) => void
-  ) => {
-    const decoder = new TextDecoder()
-    let buffer = ''
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() || ''
-      for (const line of lines) {
-        const trimmed = line.trim()
-        if (trimmed.startsWith('data:')) {
-          const jsonStr = trimmed.slice(5).trim()
-          if (jsonStr === '[DONE]') continue
-          try {
-            const data = JSON.parse(jsonStr)
-            onChunk(data)
-          } catch {
-            // ignore malformed json
-          }
-        }
+  async function persistProject(overrides?: { xml: string | null; image: string | null; silent?: boolean }): Promise<boolean> {
+    const silent = overrides?.silent ?? false
+    let targetXml = overrides ? overrides.xml : xml
+    const targetImage = overrides ? overrides.image : imageUrl
+
+    if (!overrides && editorRef.current?.isReady()) {
+      try {
+        const liveXml = await editorRef.current.getXml()
+        if (liveXml && liveXml.trim()) targetXml = liveXml
+      } catch {
+        /* fall back to the last known XML */
       }
+    }
+
+    if (!targetXml && !targetImage && !prompt.trim()) {
+      if (!silent) toast.info('还没有可保存的内容，先写一段描述或生成图表吧')
+      return false
+    }
+
+    const trimmedName = projectName.trim()
+    const name = !trimmedName || trimmedName === DEFAULT_NAME ? deriveProjectName(prompt) : trimmedName
+    if (name !== projectName) setProjectName(name)
+
+    setSaveState('saving')
+    try {
+      const description = prompt.trim()
+      const diagramData: Record<string, unknown> = {
+        mode,
+        prompt: description,
+        xml: targetXml || '',
+        image_url: targetImage || '',
+      }
+      let id = projectId
+      if (id) {
+        await projectsApi.update(id, { name, description, diagram_data: diagramData })
+      } else {
+        const created = await projectsApi.create({ name, description })
+        id = created.project?.id || null
+        if (!id) throw new Error('服务器未返回项目 ID')
+        await projectsApi.update(id, { name, description, diagram_data: diagramData })
+        loadedProjectRef.current = id
+        setProjectId(id)
+        navigate(`/editor/${id}`, { replace: true })
+      }
+      setSaveState('saved')
+      setSavedAt(formatClock(new Date()))
+      if (!silent) toast.success('项目已保存')
+      return true
+    } catch (error) {
+      setSaveState('error')
+      const message = error instanceof Error ? error.message : '保存失败，请稍后重试'
+      toast.error(`保存失败：${message}`)
+      return false
     }
   }
 
   const handleGenerate = async () => {
-    if (!prompt.trim() || isGenerating) return
-
+    if (!prompt.trim() || isGenerating) {
+      if (!prompt.trim()) promptRef.current?.focus()
+      return
+    }
+    setGenerationError(null)
+    setExportOpen(false)
+    setXml(null)
+    setImageUrl(null)
+    setSteps([{ key: 'start', id: 'analyzing', label: '正在连接模型…', status: 'running' }])
+    setProgressMessage('正在分析需求…')
     setIsGenerating(true)
-    setGenerationProgress('正在分析需求...')
-    setGeneratedXml(null)
-    setGeneratedImage(null)
-
-    const steps = initializeSteps(generationMode)
-    setGenerationSteps(steps)
 
     const controller = new AbortController()
-    setAbortController(controller)
-
-    let currentSteps = steps
+    abortRef.current = controller
     let finalData: any = null
-    let hasError = false
+    let streamError: string | null = null
 
     try {
       const response = await generateApi.generateStream(
         {
           prompt: prompt.trim(),
-          mode: generationMode,
-          reference_image: referenceImage || undefined,
+          mode,
+          reference_image: reference?.base64 || undefined,
           language: 'zh',
         },
         controller.signal
       )
 
       if (!response.ok || !response.body) {
-        throw new Error(`请求失败: ${response.status}`)
+        let detail = `请求失败（HTTP ${response.status}）`
+        try {
+          const payload = await response.json()
+          if (typeof payload?.detail === 'string') detail = payload.detail
+          else if (Array.isArray(payload?.detail) && payload.detail[0]?.msg) detail = String(payload.detail[0].msg)
+        } catch {
+          /* keep default */
+        }
+        if (response.status === 422) detail = '描述内容不合法，请检查后重试（最多 8000 字）'
+        throw new Error(detail)
       }
 
-      await parseSSEStream(response.body.getReader(), (data) => {
-        // Update steps based on step id or name
-        const stepId = data.step ?? data.name ?? ''
-        const message = data.message || data.detail || ''
-
-        if (stepId) {
-          // Auto mode: when mode is selected, append sub-mode steps
-          if (String(stepId) === 'mode_selected' && data.mode && data.mode !== 'auto') {
-            currentSteps = updateStepStatus(currentSteps, 'mode_selected', 'complete', message)
-            const subDefs = MODE_STEPS[data.mode]
-            if (subDefs) {
-              const subSteps = subDefs.slice(1).map((s, i) => ({
-                id: s.id,
-                label: s.label,
-                status: (i === 0 ? 'running' : 'pending') as GenerationStep['status'],
-                message: i === 0 ? message || '正在处理...' : undefined,
-              }))
-              currentSteps = [...currentSteps, ...subSteps]
-            }
-            setGenerationSteps([...currentSteps])
-          } else if (String(stepId) === 'quality_report') {
-            // 光影质量校验报告 - 直接标记为完成并展示分数
-            const score = data.score ?? 0
-            const passed = data.passed ?? false
-            const detail = `总分 ${score} 分${passed ? '，已通过' : '，未达标'}`
-            currentSteps = updateStepStatus(currentSteps, 'quality_check', 'complete', detail)
-            currentSteps = updateStepStatus(currentSteps, String(stepId), 'complete', detail)
-            setGenerationSteps([...currentSteps])
-          } else if (String(stepId).startsWith('iteration')) {
-            // 迭代优化步骤
-            const round = data.round ?? 1
-            const iterLabel = `第 ${round} 轮迭代优化`
-            currentSteps = updateStepStatus(currentSteps, String(stepId), 'running', iterLabel)
-            setGenerationSteps([...currentSteps])
-          } else if (data.status === 'complete') {
-            currentSteps = updateStepStatus(currentSteps, String(stepId), 'complete', message)
-            setGenerationSteps([...currentSteps])
-          } else if (data.status === 'error' || data.step === 'error') {
-            hasError = true
-            currentSteps = updateStepStatus(currentSteps, String(stepId), 'error', message || '处理出错')
-            setGenerationSteps([...currentSteps])
-          } else {
-            currentSteps = updateStepStatus(currentSteps, String(stepId), 'running', message)
-            setGenerationSteps([...currentSteps])
-          }
-        }
-
-        if (data.step === 'complete' || data.step === 'finished') {
-          finalData = data
-        }
-
-        // Update legacy progress text for compatibility
-        if (message) {
-          setGenerationProgress(message)
-        }
+      await readSseStream(response, (data) => {
+        const message = typeof data?.message === 'string' ? data.message.trim() : ''
+        if (message) setProgressMessage(message)
+        setSteps((prev) => applyLiveEvent(prev, data))
+        if (data?.step === 'complete' || data?.step === 'finished') finalData = data
+        if (data?.step === 'error' || data?.status === 'error') streamError = message || '生成失败'
       })
 
-      if (hasError) {
-        setGenerationProgress(currentSteps.find((s) => s.status === 'error')?.message || '生成失败')
-      } else {
-        // Mark all pending/running steps as complete
-        currentSteps = currentSteps.map((s) =>
-          s.status === 'pending' || s.status === 'running' ? { ...s, status: 'complete' as const } : s
-        )
-        setGenerationSteps([...currentSteps])
-        setGenerationProgress('生成完成！')
-      }
+      if (streamError) throw new Error(streamError)
+      if (!finalData) throw new Error('生成已中断，未收到最终结果，请重试')
 
-      if (finalData?.xml) {
-        setGeneratedXml(finalData.xml)
-      }
-      if (finalData?.image_url) {
-        setGeneratedImage(finalData.image_url)
-      }
-      // Also check nested data for assembly/generate modes
-      if (finalData?.data?.xml) {
-        setGeneratedXml(finalData.data.xml)
-      }
-      if (finalData?.data?.image_url) {
-        setGeneratedImage(finalData.data.image_url)
-      }
+      const nested = finalData?.data && typeof finalData.data === 'object' ? finalData.data : {}
+      const nextXml = finalData?.xml ?? nested?.xml ?? null
+      const nextImage = finalData?.image_url ?? nested?.image_url ?? null
+      if (!nextXml && !nextImage) throw new Error('生成已结束，但未返回图表内容，请重试')
+
+      const xmlText = typeof nextXml === 'string' && nextXml.trim() ? nextXml : null
+      const imageText = typeof nextImage === 'string' && nextImage.trim() ? nextImage : null
+      if (xmlText) setXml(xmlText)
+      if (imageText) setImageUrl(imageText)
+      setSteps((prev) => finishRunning(prev))
+      setProgressMessage('生成完成')
+      toast.success('图表已生成，可直接编辑或导出')
+      await persistProject({ xml: xmlText, image: imageText, silent: true })
     } catch (error) {
-      if ((error as Error).name === 'AbortError') {
-        setGenerationProgress('生成已取消')
-        setGenerationSteps(
-          currentSteps.map((s) => (s.status === 'running' ? { ...s, status: 'error' as const, message: '已取消' } : s))
-        )
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        setSteps((prev) => prev.map((step) => (step.status === 'running' ? { ...step, status: 'error', label: '已停止生成' } : step)))
+        setProgressMessage('已停止生成')
+        toast.info('已停止生成')
       } else {
-        setGenerationProgress(error instanceof Error ? error.message : '生成失败')
-        setGenerationSteps(
-          currentSteps.map((s) => (s.status === 'running' ? { ...s, status: 'error' as const, message: error instanceof Error ? error.message : '失败' } : s))
-        )
+        const message = error instanceof Error ? error.message : '生成失败，请稍后重试'
+        setGenerationError(message)
+        setProgressMessage('生成失败')
+        setSteps((prev) => [
+          ...finishRunning(prev),
+          { key: `error-${prev.length}`, id: 'error', label: message, status: 'error' },
+        ])
+        toast.error(message)
       }
     } finally {
+      abortRef.current = null
       setIsGenerating(false)
-      setAbortController(null)
     }
   }
 
-  const handleStopGenerate = () => {
-    if (abortController) {
-      abortController.abort()
-    }
-    setIsGenerating(false)
-    setGenerationProgress('生成已停止')
-    setAbortController(null)
-  }
-
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) {
-      const reader = new FileReader()
-      reader.onload = (event) => {
-        const base64 = event.target?.result as string
-        // Remove data URL prefix
-        const base64Data = base64.split(',')[1]
-        setReferenceImage(base64Data)
-      }
-      reader.readAsDataURL(file)
-    }
-  }
-
-  const downloadFile = (dataUrlOrBlob: string | Blob, filename: string) => {
-    const url = typeof dataUrlOrBlob === 'string' ? dataUrlOrBlob : URL.createObjectURL(dataUrlOrBlob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = filename
-    a.style.display = 'none'
-    document.body.appendChild(a)
-    a.click()
-    setTimeout(() => {
-      document.body.removeChild(a)
-      if (typeof dataUrlOrBlob !== 'string') {
-        URL.revokeObjectURL(url)
-      }
-    }, 100)
-  }
-
-  const exportFromDrawio = (format: 'png' | 'svg'): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      if (!editorRef.current?.contentWindow) {
-        reject(new Error('编辑器未加载'))
-        return
-      }
-
-      const handleMessage = (event: MessageEvent) => {
-        if (event.data && typeof event.data === 'string') {
-          try {
-            const msg = JSON.parse(event.data)
-            if (msg.event === 'export') {
-              window.removeEventListener('message', handleMessage)
-              if (msg.data) {
-                resolve(msg.data)
-              } else {
-                reject(new Error('导出数据为空'))
-              }
-            }
-          } catch {
-            // Ignore non-JSON messages
-          }
-        }
-      }
-
-      window.addEventListener('message', handleMessage)
-
-      try {
-        editorRef.current.contentWindow.postMessage(
-          JSON.stringify({
-            action: 'export',
-            format,
-            border: 10,
-            crop: true,
-            shadow: true,
-          }),
-          '*'
-        )
-      } catch (e) {
-        window.removeEventListener('message', handleMessage)
-        reject(e)
-      }
-
-      setTimeout(() => {
-        window.removeEventListener('message', handleMessage)
-        reject(new Error('导出超时'))
-      }, 15000)
-    })
-  }
-
-  const handleSave = async () => {
-    // 优先保存生成的图片到本地相册/下载目录
-    if (generatedImage) {
-      downloadFile(generatedImage, `${projectName}.png`)
-      return
-    }
-
-    // 如果没有图片，尝试从 draw.io 导出 PNG
-    try {
-      const dataUrl = await exportFromDrawio('png')
-      downloadFile(dataUrl, `${projectName}.png`)
-    } catch (error) {
-      alert('保存失败：' + (error instanceof Error ? error.message : '编辑器未就绪，请等待加载完成'))
-    }
+  const handleStop = () => {
+    abortRef.current?.abort()
   }
 
   const handleExport = async (format: 'png' | 'svg' | 'xml') => {
-    const xml = editorRef.current?.getXml?.() || generatedXml
-    if (!xml) {
-      alert('暂无内容可导出')
-      return
-    }
-
-    if (format === 'xml') {
-      const blob = new Blob([xml], { type: 'application/xml' })
-      downloadFile(blob, `${projectName}.drawio`)
-      return
-    }
-
+    setExportOpen(false)
+    const fileName = sanitizeFileName(projectName === DEFAULT_NAME ? deriveProjectName(prompt) : projectName)
     try {
-      const dataUrl = await exportFromDrawio(format)
-      downloadFile(dataUrl, `${projectName}.${format}`)
+      if (format === 'xml') {
+        let targetXml = xml
+        if (editorRef.current?.isReady()) {
+          const liveXml = await editorRef.current.getXml()
+          if (liveXml && liveXml.trim()) targetXml = liveXml
+        }
+        if (!targetXml) {
+          toast.info('还没有可导出的图表，先生成一张图吧')
+          return
+        }
+        downloadBlob(new Blob([targetXml], { type: 'application/xml;charset=utf-8' }), `${fileName}.drawio`)
+        toast.success('已导出 .drawio 文件')
+        return
+      }
+
+      if (!xml && imageUrl) {
+        if (format === 'svg') {
+          toast.info('图像模式仅支持导出 PNG')
+          return
+        }
+        await downloadImageSource(imageUrl, `${fileName}.png`)
+        toast.success('已导出 PNG 图片')
+        return
+      }
+
+      if (!xml) {
+        toast.info('还没有可导出的内容，先生成一张图吧')
+        return
+      }
+      if (!editorRef.current?.isReady()) {
+        toast.error('画布编辑器尚未就绪，请稍候再试')
+        return
+      }
+      const dataUrl = await editorRef.current.exportAs(format)
+      triggerDownload(dataUrl, `${fileName}.${format}`)
+      toast.success(`已导出 ${format.toUpperCase()} 文件`)
     } catch (error) {
-      alert('导出失败：' + (error instanceof Error ? error.message : '编辑器未就绪，请等待加载完成'))
+      toast.error(error instanceof Error ? error.message : '导出失败，请稍后重试')
     }
   }
 
+  const handleSave = () => {
+    void persistProject()
+  }
+
+  const statusLabel = (() => {
+    if (saveState === 'saving') return '保存中…'
+    if (saveState === 'error') return '保存失败'
+    if (saveState === 'saved') return savedAt ? `已保存 ${savedAt}` : '已保存'
+    return '未保存'
+  })()
+
   return (
-    <div className="flex flex-col md:flex-row md:h-full min-h-full">
-      {/* Input panel: mobile scrollable, desktop left sidebar */}
-      <div className="md:h-full md:w-80 lg:w-96 bg-white border-b md:border-b-0 md:border-r border-gray-200 flex flex-col shrink-0">
-        {/* Header */}
-        <div className="p-3 md:p-4 border-b border-gray-200 shrink-0">
+    <div className="flex min-h-full flex-col bg-paper lg:h-full lg:min-h-0">
+      <header className="relative z-30 flex h-14 shrink-0 items-center gap-2.5 border-b border-line bg-paper/95 px-3 backdrop-blur md:h-[60px] md:gap-3 md:px-5">
+        <Link to="/" className="icon-btn" aria-label="返回工作台">
+          <ArrowLeft className="h-[18px] w-[18px]" />
+        </Link>
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <input
-            type="text"
             value={projectName}
-            onChange={(e) => setProjectName(e.target.value)}
-            className="text-base md:text-lg font-semibold text-gray-900 bg-transparent border-none focus:outline-none focus:ring-0 w-full"
-            placeholder="项目名称"
+            onChange={(event) => {
+              setProjectName(event.target.value)
+              if (saveState === 'saved') setSaveState('idle')
+            }}
+            maxLength={80}
+            placeholder={DEFAULT_NAME}
+            aria-label="项目名称"
+            className="min-w-0 max-w-[160px] truncate rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-[14px] font-bold text-ink transition hover:border-line focus:border-accent focus:bg-white focus:outline-none md:max-w-[300px] md:text-[15px]"
           />
+          <span
+            className={`hidden shrink-0 items-center gap-1.5 text-[11px] font-medium sm:inline-flex ${
+              saveState === 'error'
+                ? 'text-red-600'
+                : saveState === 'saved'
+                  ? 'text-emerald-600'
+                  : 'text-ink-muted'
+            }`}
+          >
+            {saveState === 'saving' && <Loader2 className="h-3 w-3 animate-spin" />}
+            {saveState === 'error' && <AlertCircle className="h-3 w-3" />}
+            {saveState === 'saved' && <CheckCircle2 className="h-3 w-3" />}
+            {statusLabel}
+          </span>
         </div>
 
-        {/* Mode selector */}
-        <div className="p-3 md:p-4 border-b border-gray-200 shrink-0">
-          <label className="text-sm font-medium text-gray-700 mb-2 block">
-            生成模式
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            {modes.map((mode) => {
-              const Icon = mode.icon
-              return (
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setExportOpen((value) => !value)}
+              className="btn-secondary h-9 px-3 text-xs"
+              aria-haspopup="menu"
+              aria-expanded={exportOpen}
+              aria-label="导出图表"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">导出</span>
+              <ChevronDown className={`h-3 w-3 transition ${exportOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {exportOpen && (
+              <>
                 <button
-                  key={mode.id}
-                  onClick={() => setGenerationMode(mode.id)}
-                  className={`p-2 md:p-3 rounded-lg border text-left transition-colors ${
-                    generationMode === mode.id
-                      ? 'border-primary-500 bg-primary-50 text-primary-700'
-                      : 'border-gray-200 hover:border-gray-300'
-                  }`}
-                  title={mode.description}
+                  type="button"
+                  aria-label="关闭导出菜单"
+                  tabIndex={-1}
+                  className="fixed inset-0 z-30 cursor-default"
+                  onClick={() => setExportOpen(false)}
+                />
+                <div
+                  role="menu"
+                  className="absolute right-0 top-full z-40 mt-2 w-56 animate-fade-up rounded-xl border border-line bg-white p-1.5 shadow-lift"
                 >
-                  <Icon className="w-4 h-4 mb-1" />
-                  <span className="text-xs md:text-sm font-medium">{mode.label}</span>
-                </button>
-              )
-            })}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleExport('png')}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-paper"
+                  >
+                    <ImageIcon className="mt-0.5 h-4 w-4 text-ink-soft" />
+                    <span>
+                      <span className="block text-xs font-bold text-ink">PNG 图片</span>
+                      <span className="mt-0.5 block text-[10.5px] leading-4 text-ink-muted">适合论文与演示文稿</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleExport('svg')}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-paper"
+                  >
+                    <svg viewBox="0 0 24 24" className="mt-0.5 h-4 w-4 text-ink-soft" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M4 20 12 4l8 16H4Z" />
+                    </svg>
+                    <span>
+                      <span className="block text-xs font-bold text-ink">SVG 矢量图</span>
+                      <span className="mt-0.5 block text-[10.5px] leading-4 text-ink-muted">可无损缩放、二次编辑</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleExport('xml')}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-paper"
+                  >
+                    <FileCode className="mt-0.5 h-4 w-4 text-ink-soft" />
+                    <span>
+                      <span className="block text-xs font-bold text-ink">draw.io XML</span>
+                      <span className="mt-0.5 block text-[10.5px] leading-4 text-ink-muted">保留全部可编辑结构</span>
+                    </span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saveState === 'saving'}
+            className="btn-primary h-9 px-3 text-xs"
+            aria-label="保存项目"
+          >
+            {saveState === 'saving' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            <span className="hidden sm:inline">保存</span>
+          </button>
         </div>
+      </header>
 
-        {/* Prompt area */}
-        <div className="flex-1 md:flex-1 md:min-h-0 md:overflow-y-auto p-3 md:p-4">
-          <label className="text-sm font-medium text-gray-700 mb-2 block">
-            描述您的需求
-          </label>
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder="例如：生成一个机器学习训练流程图，包含数据预处理、模型训练、评估和部署四个阶段..."
-            className="w-full h-36 md:h-40 p-3 border border-gray-300 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm md:text-base"
-          />
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <aside className="flex w-full shrink-0 flex-col border-b border-line bg-white lg:h-full lg:w-[364px] lg:border-b-0 lg:border-r">
+          <div className="px-5 py-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+            <p className="eyebrow">01 / Mode</p>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <h2 className="text-[15px] font-extrabold tracking-[-0.01em] text-ink">生成方式</h2>
+              <span className="text-[11px] text-ink-muted">选择最适合的表现形式</span>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {MODE_OPTIONS.map((option) => {
+                const Icon = option.icon
+                const active = mode === option.id
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => setGenerationMode(option.id)}
+                    className={`flex flex-col items-start gap-1.5 rounded-xl border px-3 py-2.5 text-left transition ${
+                      active
+                        ? 'border-accent bg-accent-wash ring-2 ring-accent/10'
+                        : 'border-line bg-white hover:border-ink/20 hover:bg-paper/70'
+                    }`}
+                    aria-pressed={active}
+                  >
+                    <span className="flex w-full items-center justify-between">
+                      <Icon className={`h-4 w-4 ${active ? 'text-accent' : 'text-ink-soft'}`} />
+                      {active && <Check className="h-3.5 w-3.5 text-accent" />}
+                    </span>
+                    <span className="text-[13px] font-bold text-ink">{option.label}</span>
+                    <span className="text-[10.5px] leading-4 text-ink-muted">{option.sub}</span>
+                  </button>
+                )
+              })}
+            </div>
 
-          {/* Reference image */}
-          <div className="mt-3 md:mt-4">
-            <label className="text-sm font-medium text-gray-700 mb-2 block">
-              参考图片（可选）
-            </label>
+            <p className="eyebrow mt-7">02 / Prompt</p>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <h2 className="text-[15px] font-extrabold tracking-[-0.01em] text-ink">描述你的图表</h2>
+              <span className="font-mono text-[10px] text-ink-muted">{prompt.length} / 8000</span>
+            </div>
+            <textarea
+              ref={promptRef}
+              value={prompt}
+              onChange={(event) => {
+                setPrompt(event.target.value)
+                if (saveState === 'saved') setSaveState('idle')
+              }}
+              rows={6}
+              maxLength={8000}
+              placeholder="例如：生成一个机器学习训练流程图，包含数据预处理、模型训练、评估和部署四个阶段，横向布局，简洁学术风格……"
+              className="field mt-3 resize-none py-3 leading-6"
+            />
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <span className="mr-0.5 text-[11px] text-ink-muted">试试：</span>
+              {QUICK_PROMPTS.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => {
+                    setPrompt(item.text)
+                    if (saveState === 'saved') setSaveState('idle')
+                  }}
+                  className="rounded-full border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-ink-soft transition hover:border-ink/20 hover:text-ink"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <p className="eyebrow mt-7">
+              03 / Reference <span className="ml-1 font-sans text-[10px] normal-case tracking-normal text-ink-muted">可选</span>
+            </p>
+            <h2 className="mt-2 text-[15px] font-extrabold tracking-[-0.01em] text-ink">参考图</h2>
             <input
-              type="file"
               ref={fileInputRef}
-              onChange={handleImageUpload}
+              type="file"
               accept="image/*"
               className="hidden"
+              onChange={handleFileUpload}
             />
-            {referenceImage ? (
-              <div className="relative">
-                <img
-                  src={`data:image/png;base64,${referenceImage}`}
-                  alt="Reference"
-                  className="w-full h-24 md:h-32 object-cover rounded-lg"
-                />
-                <button
-                  onClick={() => setReferenceImage(null)}
-                  className="absolute top-2 right-2 p-1 bg-red-500 text-white rounded-full hover:bg-red-600"
-                >
-                  ×
-                </button>
+            {loadingReference ? (
+              <div className="mt-3 flex h-[88px] items-center justify-center gap-2 rounded-xl border border-line bg-paper/60 text-xs text-ink-soft">
+                <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                正在载入参考图…
+              </div>
+            ) : reference ? (
+              <div className="mt-3 overflow-hidden rounded-xl border border-line bg-paper">
+                <div className="relative aspect-[16/9] bg-canvas">
+                  <img src={reference.preview} alt="参考图预览" className="h-full w-full object-contain" />
+                  <button
+                    type="button"
+                    onClick={() => setReference(null)}
+                    className="absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-white/95 text-ink-soft shadow-sm transition hover:bg-red-50 hover:text-red-600"
+                    aria-label="移除参考图"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 px-3 py-2">
+                  <span className="truncate text-xs font-semibold text-ink-soft">{reference.name || '参考图'}</span>
+                  <button
+                    type="button"
+                    onClick={() => setGalleryOpen(true)}
+                    className="shrink-0 text-[11px] font-bold text-accent hover:underline"
+                  >
+                    更换
+                  </button>
+                </div>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="mt-3 grid grid-cols-2 gap-2">
                 <button
+                  type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="h-14 md:h-20 border-2 border-dashed border-gray-300 rounded-lg flex flex-col items-center justify-center text-gray-500 hover:border-primary-500 hover:text-primary-600 transition-colors"
+                  className="flex h-[74px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-ink/20 bg-paper/60 text-xs font-semibold text-ink-soft transition hover:border-accent hover:bg-accent-wash hover:text-accent"
                 >
-                  <Upload className="w-4 h-4 md:w-5 md:h-5 mb-0.5 md:mb-1" />
-                  <span className="text-xs md:text-sm">上传</span>
+                  <Upload className="h-4 w-4" />
+                  上传图片
                 </button>
                 <button
-                  onClick={() => setIsGalleryOpen(true)}
-                  className="h-14 md:h-20 border border-gray-300 rounded-lg flex flex-col items-center justify-center gap-1 text-gray-600 hover:border-primary-500 hover:text-primary-600 transition-colors"
+                  type="button"
+                  onClick={() => setGalleryOpen(true)}
+                  className="flex h-[74px] flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-white text-xs font-semibold text-ink-soft transition hover:border-accent hover:bg-accent-wash hover:text-accent"
                 >
-                  <Library className="w-4 h-4 md:w-5 md:h-5" />
-                  <span className="text-xs md:text-sm">素材库</span>
+                  <Library className="h-4 w-4" />
+                  从素材库选择
                 </button>
               </div>
             )}
+            <p className="mt-2.5 text-[11px] leading-4 text-ink-muted">
+              支持 PNG / JPG / WebP，最大 8 MB。参考图会帮助模型对齐构图与风格。
+            </p>
+
+            {settingsLoaded && !apiKeyConfigured && (
+              <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-[12px] leading-5 text-amber-800">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  还没有配置 API Key。草稿模式仍可使用基础模板出图；配置后可使用 AI 规划与图像生成，{' '}
+                  <Link to="/settings" className="font-bold underline underline-offset-2">
+                    前往设置
+                  </Link>
+                  。
+                </div>
+              </div>
+            )}
           </div>
-        </div>
 
-        {/* Generate button & Progress */}
-        <div className="p-3 md:p-4 border-t border-gray-200 shrink-0">
-          {/* Visual task list */}
-          {isGenerating && generationSteps.length > 0 && (
-            <div className="mb-3 bg-gray-50 rounded-lg p-2 border border-gray-200">
-              <div className="text-xs font-medium text-gray-500 mb-1.5 uppercase tracking-wide">
-                处理进度
+          <div className="border-t border-line bg-white px-5 pb-4 pt-3.5">
+            {generationError && !isGenerating && (
+              <div className="mb-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs leading-5 text-red-700">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold">生成失败</p>
+                  <p className="mt-0.5 break-words text-red-700/90">{generationError}</p>
+                  {/key|密钥|unauthorized|401/i.test(generationError) && (
+                    <Link to="/settings" className="mt-1 inline-flex items-center gap-1 font-bold underline underline-offset-2">
+                      前往设置检查 API Key <ArrowUpRight className="h-3 w-3" />
+                    </Link>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setGenerationError(null)}
+                  className="shrink-0 rounded p-0.5 text-red-500 transition hover:bg-red-100"
+                  aria-label="关闭错误提示"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </div>
-              <div className="space-y-1 max-h-20 md:max-h-36 overflow-y-auto">
-                {generationSteps.map((step, idx) => {
-                  const statusIcon =
-                    step.status === 'complete' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-green-500 shrink-0 mt-0.5" />
-                    ) : step.status === 'error' ? (
-                      <XCircle className="w-3.5 h-3.5 text-red-500 shrink-0 mt-0.5" />
-                    ) : step.status === 'running' ? (
-                      <Loader2 className="w-3.5 h-3.5 text-primary-600 animate-spin shrink-0 mt-0.5" />
-                    ) : (
-                      <Circle className="w-3.5 h-3.5 text-gray-300 shrink-0 mt-0.5" />
-                    )
-                  const statusClass =
-                    step.status === 'complete'
-                      ? 'text-gray-700'
-                      : step.status === 'error'
-                      ? 'text-red-600'
-                      : step.status === 'running'
-                      ? 'text-primary-700 font-medium'
-                      : 'text-gray-400'
-                  return (
-                    <div key={step.id + idx} className="flex items-start gap-1.5">
-                      {statusIcon}
-                      <div className="flex-1 min-w-0">
-                        <div className={`text-xs leading-5 ${statusClass}`}>{step.label}</div>
-                        {step.message && step.status === 'running' && (
-                          <div className="text-[11px] text-gray-500 truncate">{step.message}</div>
-                        )}
-                        {step.status === 'error' && step.message && (
-                          <div className="text-[11px] text-red-500">{step.message}</div>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )}
+            )}
 
-          {/* Legacy progress text for non-stream fallback */}
-          {!isGenerating && generationProgress && (
-            <div className="mb-3 text-sm text-gray-600">
-              {generationProgress}
-            </div>
-          )}
-
-          <div className="flex gap-2">
-            <button
-              onClick={handleGenerate}
-              disabled={!prompt.trim() || isGenerating}
-              className="flex-1 btn-primary flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {isGenerating ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  生成中...
-                </>
-              ) : (
-                <>
-                  <Send className="w-4 h-4" />
-                  生成
-                </>
-              )}
-            </button>
-            {isGenerating && (
+            <div className="flex items-center gap-2">
               <button
-                onClick={handleStopGenerate}
-                className="px-3 md:px-4 btn-secondary flex items-center gap-1 md:gap-2 text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300"
-                title="停止生成并退出任务"
+                type="button"
+                onClick={() => void handleGenerate()}
+                disabled={isGenerating || !prompt.trim()}
+                className="btn-primary h-11 flex-1"
               >
-                <Ban className="w-4 h-4" />
-                <span className="hidden sm:inline">停止</span>
+                {isGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {isGenerating ? '正在生成…' : '生成图表'}
               </button>
+              {isGenerating && (
+                <button
+                  type="button"
+                  onClick={handleStop}
+                  className="btn-secondary h-11 shrink-0 border-red-200 px-3.5 text-xs text-red-600 hover:border-red-300 hover:bg-red-50"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                  停止
+                </button>
+              )}
+            </div>
+
+            {isGenerating && (
+              <div className="mt-3">
+                <p className="truncate text-xs font-semibold text-ink">{progressMessage || '正在处理…'}</p>
+                <div className="mt-2 max-h-40 space-y-2 overflow-y-auto rounded-xl border border-line bg-paper/60 p-3">
+                  {steps.map((step) => (
+                    <div key={step.key} className="flex items-start gap-2 text-[11.5px] leading-5">
+                      {step.status === 'complete' ? (
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                      ) : step.status === 'error' ? (
+                        <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-500" />
+                      ) : (
+                        <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+                      )}
+                      <span
+                        className={
+                          step.status === 'error'
+                            ? 'text-red-600'
+                            : step.status === 'running'
+                              ? 'font-semibold text-ink'
+                              : 'text-ink-soft'
+                        }
+                      >
+                        {step.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
-        </div>
-      </div>
+        </aside>
 
-      {/* Canvas area: mobile fixed height, desktop right side */}
-      <div className="h-[60vh] md:h-full md:flex-1 flex flex-col bg-gray-100 min-h-0">
-        {/* Toolbar */}
-        <div className="h-12 bg-white border-b border-gray-200 flex items-center justify-between px-3 md:px-4 shrink-0">
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-gray-500">编辑器</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleSave}
-              className="btn-secondary flex items-center gap-1 md:gap-2 text-xs md:text-sm px-2 md:px-3"
-            >
-              <Save className="w-4 h-4" />
-              <span className="hidden sm:inline">保存</span>
-            </button>
-            <div className="relative group">
-              <button className="btn-primary flex items-center gap-1 md:gap-2 text-xs md:text-sm px-2 md:px-3">
-                <Download className="w-4 h-4" />
-                <span className="hidden sm:inline">导出</span>
-              </button>
-              <div className="absolute right-0 top-full mt-1 w-28 md:w-32 bg-white rounded-lg shadow-lg border border-gray-200 hidden group-hover:block z-10">
-                <button
-                  onClick={() => handleExport('xml')}
-                  className="w-full px-3 md:px-4 py-2 text-left text-xs md:text-sm hover:bg-gray-50 first:rounded-t-lg"
-                >
-                  导出 XML
-                </button>
-                <button
-                  onClick={() => handleExport('png')}
-                  className="w-full px-3 md:px-4 py-2 text-left text-xs md:text-sm hover:bg-gray-50"
-                >
-                  导出 PNG
-                </button>
-                <button
-                  onClick={() => handleExport('svg')}
-                  className="w-full px-3 md:px-4 py-2 text-left text-xs md:text-sm hover:bg-gray-50 last:rounded-b-lg"
-                >
-                  导出 SVG
-                </button>
-              </div>
+        <section className="relative flex min-h-[480px] flex-1 flex-col bg-canvas lg:min-h-0">
+          <div className="flex h-11 shrink-0 items-center justify-between border-b border-line/70 px-4 md:px-5">
+            <div className="flex items-center gap-2 text-xs text-ink-soft">
+              <span className="font-mono text-[9px] font-medium uppercase tracking-[0.16em] text-ink-muted">Canvas</span>
+              <span className="text-line">/</span>
+              <span className="font-semibold">{MODE_LABELS[mode]}模式</span>
+            </div>
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  xml ? 'bg-emerald-500' : imageUrl ? 'bg-accent' : 'bg-ink-muted/40'
+                }`}
+              />
+              {xml ? '可编辑流程图' : imageUrl ? '高保真图像' : '等待生成'}
             </div>
           </div>
-        </div>
 
-        {/* Editor */}
-        <div className="flex-1 overflow-hidden">
-          <DrawIOEditor
-            ref={editorRef}
-            xml={generatedXml}
-            imageUrl={generatedImage}
-            isGenerating={isGenerating}
-          />
-        </div>
+          <div className="relative min-h-0 flex-1 p-3 md:p-4">
+            <div className="relative h-full min-h-[400px] w-full overflow-hidden rounded-2xl border border-line bg-white shadow-card">
+              <DrawIOEditor
+                ref={editorRef}
+                xml={xml}
+                imageUrl={imageUrl}
+                isGenerating={isGenerating}
+                generatingLabel={progressMessage}
+                onFocusPrompt={() => promptRef.current?.focus()}
+              />
+            </div>
+
+            {loadingProject && (
+              <div className="absolute inset-3 z-20 flex items-center justify-center rounded-2xl bg-white/75 backdrop-blur-sm md:inset-4">
+                <div className="flex items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-ink-soft shadow-card">
+                  <Loader2 className="h-4 w-4 animate-spin text-accent" />
+                  正在加载项目…
+                </div>
+              </div>
+            )}
+
+            {projectError && !loadingProject && (
+              <div className="absolute inset-x-3 top-3 z-30 flex items-start justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/95 px-3.5 py-2.5 text-xs leading-5 text-amber-800 shadow-sm md:inset-x-4 md:top-4">
+                <span>无法加载该项目：{projectError}。当前显示的是空白画布，你可以继续创作。</span>
+                <button
+                  type="button"
+                  onClick={() => setProjectError(null)}
+                  className="shrink-0 rounded p-0.5 text-amber-700 transition hover:bg-amber-100"
+                  aria-label="关闭提示"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
       </div>
 
-      {/* Reference Gallery Modal */}
       <ReferenceGallery
-        isOpen={isGalleryOpen}
-        onClose={() => setIsGalleryOpen(false)}
-        onSelect={(imageUrl) => {
-          // Fetch image and convert to base64
-          fetch(imageUrl)
-            .then(res => res.blob())
-            .then(blob => {
-              const reader = new FileReader()
-              reader.onloadend = () => {
-                const base64 = (reader.result as string).split(',')[1]
-                setReferenceImage(base64)
-                setIsGalleryOpen(false)
-              }
-              reader.readAsDataURL(blob)
-            })
-            .catch(err => {
-              console.error('Failed to load image:', err)
-              alert('加载图片失败')
-            })
+        isOpen={galleryOpen}
+        onClose={() => setGalleryOpen(false)}
+        onSelect={(url, name) => {
+          setGalleryOpen(false)
+          void applyReferenceFromUrl(url, name)
         }}
       />
     </div>

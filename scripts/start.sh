@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# NanaDraw Startup Script for Linux/Mac
+# LabCanvas Startup Script for Linux/Mac
 
 set -e
 
@@ -12,7 +12,7 @@ CYAN='\033[0;36m'
 NC='\033[0m' # No Color
 
 echo -e "${CYAN}========================================${NC}"
-echo -e "${CYAN}       NanaDraw 启动脚本${NC}"
+echo -e "${CYAN}       LabCanvas 启动脚本${NC}"
 echo -e "${CYAN}========================================${NC}"
 echo ""
 
@@ -77,7 +77,7 @@ echo -e "${YELLOW}安装后端依赖...${NC}"
 pip install -q -r requirements.txt
 
 # Create necessary directories
-mkdir -p data/projects static/gallery static/bioicons/svgs
+mkdir -p app/data/projects app/static/gallery app/static/bioicons/svgs
 
 echo -e "${GREEN}✓ 后端环境准备完成${NC}"
 echo ""
@@ -121,7 +121,7 @@ cd "$ROOT_DIR/frontend"
 
 echo ""
 echo -e "${CYAN}========================================${NC}"
-echo -e "${GREEN}  NanaDraw 正在运行！${NC}"
+echo -e "${GREEN}  LabCanvas 正在运行！${NC}"
 echo -e "${CYAN}========================================${NC}"
 echo ""
 echo -e "${CYAN}  前端地址: http://localhost:3001${NC}"

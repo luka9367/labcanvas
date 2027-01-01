@@ -9,11 +9,36 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings, STATIC_DIR, CORS_ORIGINS, API_V1_PREFIX
 from app.api.v1.router import api_router
 
 logger = logging.getLogger(__name__)
+
+
+class SPAStaticFiles(StaticFiles):
+    """Serve built SPA assets, falling back to index.html for client-side routes."""
+
+    @staticmethod
+    def _should_fallback(path: str) -> bool:
+        clean = path.replace("\\", "/").strip("/")
+        if clean in ("", "."):
+            return True
+        if clean.startswith(("api/", "assets/", "health", "docs", "openapi.json", "redoc")):
+            return False
+        return "." not in clean.rsplit("/", 1)[-1]
+
+    async def get_response(self, path: str, scope):
+        try:
+            response = await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code == 404 and self._should_fallback(path):
+                return await super().get_response("index.html", scope)
+            raise
+        if response.status_code == 404 and self._should_fallback(path):
+            return await super().get_response("index.html", scope)
+        return response
 
 
 @asynccontextmanager
@@ -112,9 +137,10 @@ def create_app() -> FastAPI:
     async def api_health_check():
         return {"status": "ok", "version": settings.VERSION}
 
-    # Static files: serve frontend at root AND keep /static path for gallery/assets
+    # Static files: /static serves gallery + uploaded assets; / serves the SPA.
+    # Deep links such as /editor, /gallery and /settings must return index.html.
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static-files")
-    app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="frontend")
+    app.mount("/", SPAStaticFiles(directory=str(STATIC_DIR), html=False), name="frontend")
 
     return app
 

@@ -23,9 +23,16 @@ class Settings(BaseModel):
 
 
 class SettingsResponse(BaseModel):
-    """Settings response schema."""
+    """Settings response schema (sensitive values are always masked)."""
     success: bool
     settings: Settings
+    api_key_configured: bool = False
+    image_key_configured: bool = False
+
+
+class SettingsTestRequest(BaseModel):
+    """Optional unsaved text key to test before saving."""
+    llm_api_key: Optional[str] = None
 
 
 class SettingsUpdateRequest(BaseModel):

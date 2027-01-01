@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# NanaDraw Installation Script for Linux/Mac
+# LabCanvas Installation Script for Linux/Mac
 
 set -e
 
@@ -12,7 +12,7 @@ CYAN='\033[0;36m'
 NC='\033[0m' # No Color
 
 echo -e "${CYAN}========================================${NC}"
-echo -e "${CYAN}     NanaDraw 安装脚本${NC}"
+echo -e "${CYAN}     LabCanvas 安装脚本${NC}"
 echo -e "${CYAN}========================================${NC}"
 echo ""
 
@@ -47,9 +47,9 @@ echo ""
 
 # Create directories
 echo -e "${CYAN}创建项目目录...${NC}"
-mkdir -p "$ROOT_DIR/backend/data/projects"
-mkdir -p "$ROOT_DIR/backend/static/gallery"
-mkdir -p "$ROOT_DIR/backend/static/bioicons/svgs"
+mkdir -p "$ROOT_DIR/backend/app/data/projects"
+mkdir -p "$ROOT_DIR/backend/app/static/gallery"
+mkdir -p "$ROOT_DIR/backend/app/static/bioicons/svgs"
 echo -e "${GREEN}✓ 目录创建完成${NC}"
 echo ""
 
