@@ -11,6 +11,7 @@ LabCanvas 是一个面向科研人员的 AI 图表工作台：输入一段方法
 ## 功能
 
 - **四种生成方式**：自动（AI 选择合适路径）、草稿（可编辑 draw.io XML）、图像（CogView 高保真插图）、组装（结构化拼装）
+- **Multi-Provider Gateway（v0.25）**：在 v0.24 网关之上增加 Provider 注册表与有序故障转移链（`zhipu` / `openai_compatible` / `ollama`，通过 `LABCANVAS_PROVIDER_CHAIN` 编排）、按 Provider 独立的熔断器与并发池、SQLite 持久化每日调用/Token 配额（超额自动切下一 Provider），以及 `/api/v1/models/providers`、`/budget` 与设置页配额面板。
 - **Model Gateway（v0.24）**：统一收束所有模型调用，具备指数退避快速重试、并发上限、熔断/半开探测、结构化 JSON 输出校验与自动修复、按 Run/Request 关联的 token/延迟/错误账本；`/api/v1/models/health` 与设置页可实时查看网关状态。
 - **Prompt 版本化与 Golden Set 评估（v0.23）**：草稿规划 Prompt 以 `draft-plan:v1.0/v1.1` 注册并记录 hash；内置 12 例学术图表 Golden Set，提供确定性编译器基准、节点/连接召回与质量门禁，可在设置页一键运行，也通过 GitHub Actions CI 把守。
 - **FigureSpec 编译器与质量门禁（v0.22）**：草稿模式先把模型规划归一化成强类型 `FigureSpec`，再由确定性分层布局编译出 draw.io XML 与 SVG，并运行 XML 有效性、节点重叠、越界、悬空边、标签覆盖等检查，展示质量分；draw.io 不可达时自动显示 SVG 预览并仍可导出 SVG / PNG / .drawio。
@@ -112,8 +113,11 @@ docker run --rm -p 8001:8001 -v labcanvas-data:/app/backend/app/data labcanvas
 | `CORS_ALLOW_ALL` | 允许所有跨域来源 | 关闭 |
 | `CORS_ORIGINS` | 允许的跨域来源（逗号分隔） | localhost / diagrams.net |
 | `GALLERY_CDN_BASE` | 素材图 CDN 前缀（可选） | 空 |
+| `LABCANVAS_PROVIDER_CHAIN` | 有序 Provider 故障转移链，逗号分隔（`zhipu` / `openai_compatible` / `ollama`） | `zhipu` |
+| `LABCANVAS_OPENAI_BASE_URL` / `LABCANVAS_OPENAI_API_KEY` / `LABCANVAS_OPENAI_TEXT_MODEL` | OpenAI-compatible 备用 Provider 配置 | 空 / 空 / `gpt-4o-mini` |
+| `LABCANVAS_OLLAMA_BASE_URL` / `LABCANVAS_OLLAMA_TEXT_MODEL` | 本地 Ollama 备用 Provider 配置 | `http://127.0.0.1:11434/v1` / `qwen3.5:2b` |
 
-> 模型选择由服务端固定为免费模型：文本 / 组件 `glm-4-flash`，图像 `cogview-3-flash`。
+> 默认仅使用免费模型：文本 / 组件 `glm-4-flash`，图像 `cogview-3-flash`。启用备用 Provider 时会在主 Provider 熔断、重试耗尽或日配额耗尽后自动故障转移，并在用量账本中按 Provider 归因。
 
 ## 项目结构
 
@@ -166,6 +170,8 @@ npm run build
 | `POST` / `GET` | `/api/v1/evals` | 运行评估（compiler/planner）/ 历史报告列表 |
 | `GET` | `/api/v1/evals/latest` / `/{id}` | 最近一次或指定评估报告 |
 | `GET` | `/api/v1/models/health` / `/usage` | Model Gateway 熔断/并发状态与用量账本 |
+| `GET` | `/api/v1/models/providers` | Provider 注册表、故障转移链与就绪状态 |
+| `GET / PUT` | `/api/v1/models/budget` / `/budget/{provider}` | 每日调用/Token 配额查询与持久化更新 |
 | `GET / POST` | `/api/v1/projects` | 项目列表 / 新建项目 |
 | `GET / PUT / DELETE` | `/api/v1/projects/{id}` | 获取 / 保存 / 删除项目（含 `diagram_data`） |
 | `GET / POST` | `/api/v1/settings` | 获取（掩码）/ 更新设置 |

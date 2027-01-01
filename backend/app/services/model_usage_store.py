@@ -128,6 +128,10 @@ class ModelUsageStore:
                 model: sum(1 for item in calls if item["model"] == model)
                 for model in sorted({item["model"] for item in calls})
             },
+            "by_provider": {
+                provider: sum(1 for item in calls if item["provider"] == provider)
+                for provider in sorted({item["provider"] for item in calls})
+            },
         }
 
 

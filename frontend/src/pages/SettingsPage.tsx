@@ -12,6 +12,7 @@ import {
   Save,
   ShieldCheck,
   Activity,
+  Network,
   Sparkles,
   Trash2,
 } from 'lucide-react'
@@ -19,7 +20,7 @@ import { evalApi, modelsApi, settingsApi } from '../services/api'
 import { useApp } from '../contexts/AppContext'
 import { useToast } from '../components/Toast'
 import ConfirmDialog from '../components/ConfirmDialog'
-import type { EvalReport, ModelHealth, Settings } from '../types'
+import type { BudgetStatus, EvalReport, GatewayProviders, ModelHealth, Settings } from '../types'
 
 interface TestResult {
   ok: boolean
@@ -86,11 +87,16 @@ export default function SettingsPage() {
   const [benchmarkLoading, setBenchmarkLoading] = useState(true)
   const [runningBenchmark, setRunningBenchmark] = useState(false)
   const [gateway, setGateway] = useState<ModelHealth | null>(null)
+  const [providers, setProviders] = useState<GatewayProviders | null>(null)
+  const [budgets, setBudgets] = useState<Record<string, BudgetStatus>>({})
+  const [budgetDraft, setBudgetDraft] = useState<Record<string, { calls: string; tokens: string }>>({})
+  const [savingBudget, setSavingBudget] = useState<string | null>(null)
 
   useEffect(() => {
     void refreshSettings()
     void loadBenchmark()
     void loadGateway()
+    void loadProviders()
   }, [refreshSettings])
 
   const loadGateway = async () => {
@@ -98,6 +104,44 @@ export default function SettingsPage() {
       setGateway(await modelsApi.health())
     } catch {
       /* keep empty state */
+    }
+  }
+
+  const loadProviders = async () => {
+    try {
+      const data = await modelsApi.getProviders()
+      setProviders(data)
+      setBudgets(data.budgets || {})
+      setBudgetDraft(Object.fromEntries(
+        Object.entries(data.budgets || {}).map(([id, item]) => [id, {
+          calls: item.daily_call_limit === null ? '' : String(item.daily_call_limit),
+          tokens: item.daily_token_limit === null ? '' : String(item.daily_token_limit),
+        }])
+      ))
+    } catch {
+      /* keep empty state */
+    }
+  }
+
+  const saveBudget = async (provider: string) => {
+    const draft = budgetDraft[provider] || { calls: '', tokens: '' }
+    const parse = (raw: string): number | null => (raw.trim() === '' ? null : Number(raw.trim()))
+    const calls = parse(draft.calls)
+    const tokens = parse(draft.tokens)
+    if ([calls, tokens].some((value) => value !== null && (!Number.isFinite(value) || value < 0 || !Number.isInteger(value)))) {
+      toast.error('配额需为非负整数，留空表示不限制')
+      return
+    }
+    setSavingBudget(provider)
+    try {
+      await modelsApi.updateBudget(provider, { daily_call_limit: calls, daily_token_limit: tokens })
+      toast.success(`${provider} 每日配额已保存`)
+      await loadProviders()
+      await loadGateway()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '保存配额失败')
+    } finally {
+      setSavingBudget(null)
     }
   }
 
@@ -504,6 +548,135 @@ export default function SettingsPage() {
             >
               <RefreshCw className="h-3.5 w-3.5" />
               刷新网关状态
+            </button>
+          </section>
+
+          <section className="card p-5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="eyebrow">Provider chain</p>
+                <h2 className="mt-1.5 text-[13px] font-extrabold text-ink">Provider 链与持久化配额</h2>
+              </div>
+              <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                providers?.failover_enabled
+                  ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                  : 'border-line bg-paper text-ink-muted'
+              }`}>
+                <Network className="h-3 w-3" />
+                {providers?.failover_enabled ? '故障转移开启' : '单 Provider'}
+              </span>
+            </div>
+
+            {providers ? (
+              <>
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  {providers.chain.map((id, index) => (
+                    <span key={id} className="inline-flex items-center gap-1">
+                      {index > 0 && <span className="text-[10px] text-ink-muted">→</span>}
+                      <span className="rounded-md border border-line bg-paper px-2 py-0.5 font-mono text-[10px] font-bold text-ink">
+                        {id}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+                <div className="mt-3 space-y-1.5">
+                  {providers.providers.map((item) => (
+                    <div key={item.id} className="flex items-center justify-between gap-2 rounded-lg border border-line/70 bg-paper/40 px-2.5 py-1.5">
+                      <div className="min-w-0">
+                        <div className="truncate text-[11px] font-bold text-ink">{item.name}</div>
+                        <div className="truncate font-mono text-[9px] text-ink-muted">{item.text_model}</div>
+                      </div>
+                      <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                        !item.in_chain
+                          ? 'bg-paper text-ink-muted'
+                          : item.ready
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-amber-50 text-amber-700'
+                      }`}>
+                        {!item.in_chain ? '未启用' : item.ready ? '就绪' : '待配置'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.1em] text-ink-muted">
+                  每日预算（按 Provider 持久化）
+                </p>
+                <div className="mt-2 space-y-2.5">
+                  {providers.chain.map((id) => {
+                    const budget = budgets[id]
+                    const draft = budgetDraft[id] || { calls: '', tokens: '' }
+                    if (!budget) return null
+                    const pct = budget.daily_call_limit
+                      ? Math.min(100, Math.round((budget.usage_today.calls / budget.daily_call_limit) * 100))
+                      : 0
+                    return (
+                      <div key={id} className="rounded-xl border border-line bg-paper/50 p-2.5">
+                        <div className="flex items-center justify-between text-[10.5px]">
+                          <span className="font-bold text-ink">{id}</span>
+                          <span className={budget.exceeded ? 'font-bold text-red-600' : 'text-ink-muted'}>
+                            今日 {budget.usage_today.calls} 次 / {budget.usage_today.tokens} tok
+                          </span>
+                        </div>
+                        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-line/60">
+                          <div
+                            className={`h-full rounded-full ${budget.exceeded ? 'bg-red-500' : 'bg-accent'}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <div className="mt-2 grid grid-cols-2 gap-1.5">
+                          <label className="block">
+                            <span className="text-[9px] text-ink-muted">调用上限（空=不限）</span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={draft.calls}
+                              onChange={(event) => setBudgetDraft((prev) => ({
+                                ...prev, [id]: { ...draft, calls: event.target.value },
+                              }))}
+                              className="field mt-0.5 px-2 py-1 font-mono text-[11px]"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[9px] text-ink-muted">Token 上限</span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={draft.tokens}
+                              onChange={(event) => setBudgetDraft((prev) => ({
+                                ...prev, [id]: { ...draft, tokens: event.target.value },
+                              }))}
+                              className="field mt-0.5 px-2 py-1 font-mono text-[11px]"
+                            />
+                          </label>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void saveBudget(id)}
+                          disabled={savingBudget === id}
+                          className="btn-secondary mt-2 w-full py-1.5 text-[10.5px]"
+                        >
+                          {savingBudget === id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+                          保存 {id} 配额
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+                <p className="mt-2.5 text-[10px] leading-4 text-ink-muted">
+                  通过 <code className="font-mono">LABCANVAS_PROVIDER_CHAIN</code> 配置故障转移顺序；配额与熔断按 Provider 独立生效。
+                </p>
+              </>
+            ) : (
+              <p className="mt-3 text-[12px] leading-5 text-ink-soft">尚未获取 Provider 链状态。</p>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadProviders()}
+              className="btn-secondary mt-3 w-full text-xs"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              刷新 Provider 状态
             </button>
           </section>
 

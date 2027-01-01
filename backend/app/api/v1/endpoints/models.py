@@ -1,11 +1,21 @@
 """Model management endpoints."""
 
-from fastapi import APIRouter, Query
+from typing import Optional
 
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
+
+from app.services.gateway_router import get_provider_router
+from app.services.model_budget_store import get_model_budget_store
 from app.services.model_gateway import get_model_gateway
 from app.services.model_usage_store import get_model_usage_store
 
 router = APIRouter()
+
+
+class BudgetUpdate(BaseModel):
+    daily_call_limit: Optional[int] = None
+    daily_token_limit: Optional[int] = None
 
 
 @router.get("")
@@ -51,24 +61,38 @@ async def list_models():
 
 @router.get("/providers")
 async def list_providers():
-    """List supported model providers."""
-    return {
-        "success": True,
-        "providers": [
-            {
-                "id": "zhipu",
-                "name": "智谱AI",
-                "description": "智谱AI大模型平台",
-                "base_url": "https://open.bigmodel.cn/api/paas/v4",
-                "website": "https://bigmodel.cn",
-            }
-        ],
-    }
+    """Provider registry, active failover chain and per-provider readiness."""
+    status = get_provider_router().status()
+    return {"success": True, **status}
+
+
+@router.get("/budget")
+async def gateway_budget():
+    """Persistent daily call/token budgets and today's usage."""
+    router = get_provider_router()
+    return {"success": True, "budgets": get_model_budget_store().status(list(router.chain))}
+
+
+@router.put("/budget/{provider}")
+async def update_gateway_budget(provider: str, payload: BudgetUpdate):
+    """Update a provider's persistent daily budget (null means unlimited)."""
+    router = get_provider_router()
+    if provider not in router.KNOWN:
+        raise HTTPException(status_code=404, detail=f"Unknown provider: {provider}")
+    try:
+        policy = get_model_budget_store().set_policy(
+            provider,
+            daily_call_limit=payload.daily_call_limit,
+            daily_token_limit=payload.daily_token_limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"success": True, "policy": policy}
 
 
 @router.get("/health")
 async def gateway_health():
-    """Circuit breaker, concurrency limits and 24h usage summary."""
+    """Circuit breaker, concurrency limits, providers, budgets and 24h usage summary."""
     return {"success": True, **get_model_gateway().status()}
 
 

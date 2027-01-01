@@ -15,6 +15,8 @@ import type {
   TestConnectionResponse,
   Run,
   EvalReport,
+  BudgetStatus,
+  GatewayProviders,
   ModelHealth,
 } from '../types'
 
@@ -214,9 +216,16 @@ export const elementsApi = {
 
 export const modelsApi = {
   list: () => fetchApi('/models', { timeout: 10000 }),
-  getProviders: () => fetchApi('/models/providers', { timeout: 10000 }),
+  getProviders: () => fetchApi<GatewayProviders>('/models/providers', { timeout: 10000 }),
   health: () => fetchApi<ModelHealth>('/models/health', { timeout: 10000 }),
   usage: (hours = 24) => fetchApi(`/models/usage?hours=${hours}`, { timeout: 10000 }),
+  getBudget: () => fetchApi<{ success: boolean; budgets: Record<string, BudgetStatus> }>('/models/budget', { timeout: 10000 }),
+  updateBudget: (provider: string, payload: { daily_call_limit: number | null; daily_token_limit: number | null }) =>
+    fetchApi<{ success: boolean; policy: BudgetStatus }>(`/models/budget/${encodeURIComponent(provider)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+      timeout: 10000,
+    }),
 }
 
 export const referencesApi = {

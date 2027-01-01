@@ -200,5 +200,46 @@ export interface ModelHealth {
     avg_latency_ms: number
     retry_calls: number
     by_model: Record<string, number>
+    by_provider?: Record<string, number>
   }
+  chain: string[]
+  failover_enabled: boolean
+  providers: ProviderStatus[]
+  budgets: Record<string, BudgetStatus>
+}
+
+export interface ProviderStatus {
+  id: string
+  name: string
+  base_url: string
+  text_model: string
+  image_model: string | null
+  requires_key: boolean
+  key_configured: boolean
+  supports_image: boolean
+  is_local: boolean
+  ready: boolean
+  in_chain: boolean
+  chain_order: number | null
+  circuit_breaker: ModelHealth['circuit_breaker'] | null
+}
+
+export interface BudgetStatus {
+  provider: string
+  daily_call_limit: number | null
+  daily_token_limit: number | null
+  custom: boolean
+  updated_at: string | null
+  usage_today: { calls: number; success_calls: number; failed_calls: number; tokens: number }
+  remaining_calls: number | null
+  remaining_tokens: number | null
+  exceeded: boolean
+}
+
+export interface GatewayProviders {
+  success: boolean
+  chain: string[]
+  failover_enabled: boolean
+  providers: ProviderStatus[]
+  budgets: Record<string, BudgetStatus>
 }

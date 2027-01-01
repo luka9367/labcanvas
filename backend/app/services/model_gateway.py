@@ -13,6 +13,8 @@ from typing import Any, AsyncGenerator, Callable, Optional
 
 import httpx
 
+from app.services.gateway_breaker import CircuitBreaker, GatewayCircuitOpen
+from app.services.gateway_router import Candidate, ProviderRouter
 from app.services.llm_service import (
     LLMService,
     RETRYABLE_EXCEPTIONS,
@@ -20,62 +22,13 @@ from app.services.llm_service import (
     TIMEOUT_DEFAULT,
     TIMEOUT_IMAGE_GEN,
 )
+from app.services.model_budget_store import GatewayBudgetExceeded, ModelBudgetStore, get_model_budget_store
 from app.services.model_context import CURRENT_REQUEST_ID, CURRENT_RUN_ID
 from app.services.model_usage_store import ModelUsageStore, get_model_usage_store
 
 logger = logging.getLogger(__name__)
 
-
-class GatewayCircuitOpen(RuntimeError):
-    """Raised when the provider circuit breaker is open."""
-
-
-class CircuitBreaker:
-    """Minimal closed/open/half-open breaker for outbound provider calls."""
-
-    def __init__(self, failure_threshold: int = 4, cooldown_seconds: float = 30.0):
-        self.failure_threshold = failure_threshold
-        self.cooldown_seconds = cooldown_seconds
-        self.failures = 0
-        self.opened_at: Optional[float] = None
-        self.last_error: Optional[str] = None
-
-    def allow(self) -> None:
-        if self.opened_at is None:
-            return
-        elapsed = time.monotonic() - self.opened_at
-        if elapsed < self.cooldown_seconds:
-            remaining = max(1, int(self.cooldown_seconds - elapsed))
-            raise GatewayCircuitOpen(f"模型服务暂时熔断，{remaining} 秒后自动恢复重试")
-        # Half-open: allow one probe request.
-        self.opened_at = None
-        self.failures = 0
-
-    def record_success(self) -> None:
-        self.failures = 0
-        self.opened_at = None
-        self.last_error = None
-
-    def record_failure(self, error: str) -> None:
-        self.failures += 1
-        self.last_error = error[:200]
-        if self.failures >= self.failure_threshold:
-            self.opened_at = time.monotonic()
-
-    def status(self) -> dict[str, Any]:
-        if self.opened_at is not None:
-            remaining = max(0, int(self.cooldown_seconds - (time.monotonic() - self.opened_at)))
-            state = "open" if remaining > 0 else "half-open"
-        else:
-            remaining = 0
-            state = "closed" if self.failures == 0 else "degraded"
-        return {
-            "state": state,
-            "consecutive_failures": self.failures,
-            "cooldown_remaining_s": remaining,
-            "threshold": self.failure_threshold,
-            "last_error": self.last_error,
-        }
+__all__ = ["CircuitBreaker", "GatewayCircuitOpen", "GatewayBudgetExceeded", "ModelGateway", "get_model_gateway", "reset_model_gateway_for_tests"]
 
 
 def _extract_json_object(text: str) -> Any:
@@ -104,9 +57,12 @@ class ModelGateway(LLMService):
         max_text_concurrency: Optional[int] = None,
         max_image_concurrency: Optional[int] = None,
         base_delay: Optional[float] = None,
+        budget_store: Optional[ModelBudgetStore] = None,
+        router: Optional[ProviderRouter] = None,
     ):
         super().__init__()
         self.usage_store = usage_store or get_model_usage_store()
+        self.budget_store = budget_store or get_model_budget_store()
         self.breaker = breaker or CircuitBreaker(
             failure_threshold=int(os.environ.get("LABCANVAS_CB_FAILURES", "4")),
             cooldown_seconds=float(os.environ.get("LABCANVAS_CB_COOLDOWN", "30")),
@@ -117,6 +73,7 @@ class ModelGateway(LLMService):
         }
         self._base_delay = base_delay or float(os.environ.get("LABCANVAS_GATEWAY_DELAY", "0.6"))
         self.last_call_meta: dict[str, Any] = {}
+        self.router = router or ProviderRouter(gateway=self, budget_store=self.budget_store)
 
     @staticmethod
     def _channel(url: str) -> str:
@@ -140,13 +97,14 @@ class ModelGateway(LLMService):
         latency_ms: int,
         response: Optional[dict] = None,
         error_code: Optional[str] = None,
+        provider: Optional[str] = None,
     ) -> None:
         usage = (response or {}).get("usage") or {}
         prompt_tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
         completion_tokens = int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
         total_tokens = int(usage.get("total_tokens") or (prompt_tokens + completion_tokens))
         meta = {
-            "provider": self._provider(url),
+            "provider": provider or self._provider(url),
             "model": str(body.get("model") or "?"),
             "endpoint": self._endpoint(url),
             "status": status,
@@ -171,23 +129,26 @@ class ModelGateway(LLMService):
         except Exception:
             logger.exception("Failed to record model usage")
 
-    async def _post_with_retry(
+    async def _post_candidate(
         self,
-        url: str,
-        body: dict,
-        headers: dict,
+        candidate: Candidate,
         *,
         timeout: Optional[httpx.Timeout] = None,
         max_retries: int = 3,
     ) -> dict:
-        channel = self._channel(url)
-        self.breaker.allow()
+        """Execute bounded retries against a single provider candidate."""
+        channel = self._channel(candidate.url)
+        url, body, headers = candidate.url, candidate.body, candidate.headers
+        breaker = self.router.breaker_for(candidate.provider)
+        sem = self.router.semaphore_for(candidate.provider, channel)
+        self.budget_store.check(candidate.provider)
+        breaker.allow()
         started = time.perf_counter()
         attempts = 0
         last_error: Optional[Exception] = None
         last_code = "gateway_error"
 
-        async with self._sems[channel]:
+        async with sem:
             for attempt in range(1, max_retries + 1):
                 attempts = attempt
                 try:
@@ -205,21 +166,24 @@ class ModelGateway(LLMService):
                             await asyncio.sleep(delay)
                             continue
                         latency_ms = int((time.perf_counter() - started) * 1000)
-                        self.breaker.record_failure(last_code)
-                        self._record(url=url, body=body, status="error", attempts=attempts, latency_ms=latency_ms, error_code=last_code)
+                        breaker.record_failure(last_code)
+                        self._record(url=url, body=body, status="error", attempts=attempts,
+                                     latency_ms=latency_ms, error_code=last_code, provider=candidate.provider)
                         raise last_error
                     if status >= 400:
                         latency_ms = int((time.perf_counter() - started) * 1000)
-                        self.breaker.record_failure(last_code)
-                        self._record(url=url, body=body, status="error", attempts=attempts, latency_ms=latency_ms, error_code=last_code)
+                        breaker.record_failure(last_code)
+                        self._record(url=url, body=body, status="error", attempts=attempts,
+                                     latency_ms=latency_ms, error_code=last_code, provider=candidate.provider)
                         raise httpx.HTTPStatusError(
                             f"HTTP {status}: {response.text[:300]}",
                             request=response.request, response=response,
                         )
                     payload = response.json()
                     latency_ms = int((time.perf_counter() - started) * 1000)
-                    self.breaker.record_success()
-                    self._record(url=url, body=body, status="success", attempts=attempts, latency_ms=latency_ms, response=payload)
+                    breaker.record_success()
+                    self._record(url=url, body=body, status="success", attempts=attempts,
+                                 latency_ms=latency_ms, response=payload, provider=candidate.provider)
                     return payload
                 except RETRYABLE_EXCEPTIONS as exc:
                     last_error = exc
@@ -229,11 +193,44 @@ class ModelGateway(LLMService):
                         await asyncio.sleep(delay)
                         continue
                     latency_ms = int((time.perf_counter() - started) * 1000)
-                    self.breaker.record_failure(last_code)
-                    self._record(url=url, body=body, status="error", attempts=attempts, latency_ms=latency_ms, error_code=last_code)
+                    breaker.record_failure(last_code)
+                    self._record(url=url, body=body, status="error", attempts=attempts,
+                                 latency_ms=latency_ms, error_code=last_code, provider=candidate.provider)
                     raise
 
         raise last_error or RuntimeError("Model gateway exhausted retries")
+
+    async def _post_with_retry(
+        self,
+        url: str,
+        body: dict,
+        headers: dict,
+        *,
+        timeout: Optional[httpx.Timeout] = None,
+        max_retries: int = 3,
+    ) -> dict:
+        """Post with fast retries and, when configured, ordered provider failover."""
+        candidates = list(self.router.candidates(url, body, headers))
+        if not candidates:
+            raise GatewayBudgetExceeded("没有可用的模型 Provider，请检查 Provider 链与密钥配置")
+        if len(candidates) == 1:
+            return await self._post_candidate(candidates[0], timeout=timeout, max_retries=max_retries)
+
+        failover_errors: list[str] = []
+        last_error: Optional[Exception] = None
+        for index, candidate in enumerate(candidates):
+            try:
+                result = await self._post_candidate(candidate, timeout=timeout, max_retries=max_retries)
+                result.setdefault("_gateway", {})["provider"] = candidate.provider
+                result.setdefault("_gateway", {})["failover_from"] = [
+                    item.provider for item in candidates[:index]
+                ]
+                return result
+            except (GatewayCircuitOpen, GatewayBudgetExceeded, httpx.HTTPError) as exc:
+                failover_errors.append(f"{candidate.provider}: {type(exc).__name__}")
+                last_error = exc
+                logger.warning("Provider %s failed, trying next candidate: %s", candidate.provider, exc)
+        raise last_error or RuntimeError("Model gateway exhausted all providers: " + "; ".join(failover_errors))
 
     async def _post_stream(
         self,
@@ -241,9 +238,16 @@ class ModelGateway(LLMService):
         body: dict,
         headers: dict,
     ) -> AsyncGenerator[str, None]:
-        self.breaker.allow()
+        candidate = next(self.router.candidates(url, body, headers), None)
+        if candidate is None:
+            raise GatewayBudgetExceeded("没有可用的模型 Provider，请检查 Provider 链与密钥配置")
+        url, body, headers = candidate.url, candidate.body, candidate.headers
+        breaker = self.router.breaker_for(candidate.provider)
+        sem = self.router.semaphore_for(candidate.provider, "text")
+        self.budget_store.check(candidate.provider)
+        breaker.allow()
         started = time.perf_counter()
-        async with self._sems["text"]:
+        async with sem:
             try:
                 async with self.client.stream(
                     "POST", url, json=body, headers=headers, timeout=TIMEOUT_DEFAULT
@@ -251,16 +255,18 @@ class ModelGateway(LLMService):
                     if response.status_code >= 400:
                         err_text = (await response.aread()).decode(errors="replace")[:300]
                         code = f"http_{response.status_code}"
-                        self.breaker.record_failure(code)
+                        breaker.record_failure(code)
                         self._record(url=url, body=body, status="error", attempts=1,
-                                     latency_ms=int((time.perf_counter() - started) * 1000), error_code=code)
+                                     latency_ms=int((time.perf_counter() - started) * 1000),
+                                     error_code=code, provider=candidate.provider)
                         raise httpx.HTTPStatusError(
                             f"HTTP {response.status_code}: {err_text}",
                             request=response.request, response=response,
                         )
-                    self.breaker.record_success()
+                    breaker.record_success()
                     self._record(url=url, body=body, status="success", attempts=1,
-                                 latency_ms=int((time.perf_counter() - started) * 1000))
+                                 latency_ms=int((time.perf_counter() - started) * 1000),
+                                 provider=candidate.provider)
                     async for line in response.aiter_lines():
                         if line.startswith("data: "):
                             data = line[6:].strip()
@@ -269,10 +275,10 @@ class ModelGateway(LLMService):
                             yield data
             except Exception as exc:
                 if not isinstance(exc, httpx.HTTPStatusError):
-                    self.breaker.record_failure(type(exc).__name__)
+                    breaker.record_failure(type(exc).__name__)
                     self._record(url=url, body=body, status="error", attempts=1,
                                  latency_ms=int((time.perf_counter() - started) * 1000),
-                                 error_code=type(exc).__name__)
+                                 error_code=type(exc).__name__, provider=candidate.provider)
                 raise
 
     async def generate_structured(
@@ -308,6 +314,7 @@ class ModelGateway(LLMService):
         raise ValueError(f"结构化输出校验失败：{last_error}")
 
     def status(self) -> dict[str, Any]:
+        router_status = self.router.status()
         return {
             "provider": "Zhipu AI (free models)",
             "models": {"text": self.model, "image": self.image_model},
@@ -315,6 +322,10 @@ class ModelGateway(LLMService):
             "concurrency": {key: sem._value for key, sem in self._sems.items()},
             "base_retry_delay_s": self._base_delay,
             "usage_24h": self.usage_store.summary(24),
+            "chain": router_status["chain"],
+            "failover_enabled": router_status["failover_enabled"],
+            "providers": router_status["providers"],
+            "budgets": router_status["budgets"],
         }
 
 
