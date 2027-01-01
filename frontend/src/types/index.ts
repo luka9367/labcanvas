@@ -134,3 +134,25 @@ export interface Run {
   updated_at?: string
   events_max_seq?: number
 }
+
+export interface FigureCheck {
+  id: string
+  label: string
+  status: 'pass' | 'warn' | 'fail'
+  detail?: string
+}
+
+export interface FigureQuality {
+  score: number
+  passed: boolean
+  xml_valid: boolean
+  node_count: number
+  edge_count: number
+  overlaps: number
+  dangling_edges: number
+  label_coverage: number
+  repairs?: string[]
+  issues?: string[]
+  checks: FigureCheck[]
+  layout?: { width: number; height: number; direction: string }
+}

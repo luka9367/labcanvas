@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { AlertCircle, ExternalLink, Loader2, RefreshCw, Sparkles } from 'lucide-react'
+import type { FigureQuality } from '../types'
 
 export interface DrawIOEditorHandle {
   getXml: () => Promise<string>
@@ -10,6 +11,8 @@ export interface DrawIOEditorHandle {
 
 interface DrawIOEditorProps {
   xml?: string | null
+  svg?: string | null
+  quality?: FigureQuality | null
   imageUrl?: string | null
   isGenerating?: boolean
   generatingLabel?: string
@@ -22,7 +25,7 @@ const DRAWIO_URL =
 const INIT_TIMEOUT = 12000
 
 const DrawIOEditor = forwardRef<DrawIOEditorHandle, DrawIOEditorProps>(
-  ({ xml, imageUrl, isGenerating = false, generatingLabel = '', onFocusPrompt }, ref) => {
+  ({ xml, svg, imageUrl, isGenerating = false, generatingLabel = '', onFocusPrompt }, ref) => {
     const iframeRef = useRef<HTMLIFrameElement>(null)
     const latestXmlRef = useRef<string>(xml || '')
     const readyRef = useRef(false)
@@ -30,6 +33,7 @@ const DrawIOEditor = forwardRef<DrawIOEditorHandle, DrawIOEditorProps>(
     const [error, setError] = useState<string | null>(null)
     const [reloadKey, setReloadKey] = useState(0)
     const [imageError, setImageError] = useState(false)
+    const [viewMode, setViewMode] = useState<'editor' | 'svg'>('editor')
 
     const postToFrame = useCallback((payload: Record<string, unknown>) => {
       const frame = iframeRef.current?.contentWindow
@@ -169,6 +173,14 @@ const DrawIOEditor = forwardRef<DrawIOEditorHandle, DrawIOEditorProps>(
       setImageError(false)
     }, [imageUrl])
 
+    useEffect(() => {
+      if (svg && status === 'error') setViewMode('svg')
+    }, [svg, status])
+
+    useEffect(() => {
+      if (!svg) setViewMode('editor')
+    }, [svg])
+
     useImperativeHandle(
       ref,
       () => ({
@@ -197,16 +209,18 @@ const DrawIOEditor = forwardRef<DrawIOEditorHandle, DrawIOEditorProps>(
       setReloadKey((value) => value + 1)
     }
 
-    const showImage = Boolean(imageUrl) && !xml && !imageError
-    let overlay: 'generating' | 'image' | 'image-error' | 'loading' | 'error' | 'empty' | 'none' = 'none'
+    const showImage = Boolean(imageUrl) && !xml && !svg && !imageError
+    const showSvg = Boolean(svg) && viewMode === 'svg' && !isGenerating
+    let overlay: 'generating' | 'svg' | 'image' | 'image-error' | 'loading' | 'error' | 'empty' | 'none' = 'none'
     if (isGenerating) overlay = 'generating'
+    else if (showSvg) overlay = 'svg'
     else if (showImage) overlay = 'image'
-    else if (imageError && !xml) overlay = 'image-error'
+    else if (imageError && !xml && !svg) overlay = 'image-error'
     else if (status === 'loading') overlay = 'loading'
-    else if (status === 'error') overlay = 'error'
-    else if (!xml) overlay = 'empty'
+    else if (status === 'error' && !svg) overlay = 'error'
+    else if (!xml && !svg) overlay = 'empty'
 
-    const iframeVisible = Boolean(xml) && status === 'ready' && !isGenerating
+    const iframeVisible = Boolean(xml) && status === 'ready' && viewMode === 'editor' && !isGenerating
 
     return (
       <div className="relative h-full w-full overflow-hidden bg-canvas">
@@ -222,6 +236,27 @@ const DrawIOEditor = forwardRef<DrawIOEditorHandle, DrawIOEditorProps>(
               {generatingLabel || 'AI 正在分析你的描述并规划图表结构，请稍候。'}
             </p>
             <p className="mt-4 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted">可以随时停止生成</p>
+          </div>
+        )}
+
+        {overlay === 'svg' && svg && (
+          <div className="absolute inset-0 z-10 flex flex-col bg-canvas">
+            {status === 'error' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-[11.5px] leading-5 text-amber-800">
+                <span>draw.io 编辑器暂不可用，已切换到确定性 SVG 预览。仍可导出 SVG / PNG 或下载 .drawio 文件。</span>
+                <button type="button" onClick={retry} className="inline-flex items-center gap-1 font-bold underline underline-offset-2">
+                  <RefreshCw className="h-3 w-3" />
+                  重试编辑器
+                </button>
+              </div>
+            )}
+            <div className="flex flex-1 items-start justify-center overflow-auto p-4 md:p-6">
+              <img
+                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
+                alt="生成的学术图表 SVG 预览"
+                className="max-w-full rounded-xl border border-line bg-white shadow-card"
+              />
+            </div>
           </div>
         )}
 
@@ -310,6 +345,30 @@ const DrawIOEditor = forwardRef<DrawIOEditorHandle, DrawIOEditorProps>(
                 去写描述
               </button>
             )}
+          </div>
+        )}
+
+        {svg && !isGenerating && (xml || status === 'error') && (
+          <div className="absolute right-3 top-3 z-30 flex items-center gap-1 rounded-xl border border-line bg-white/95 p-1 shadow-sm backdrop-blur">
+            <button
+              type="button"
+              onClick={() => setViewMode('svg')}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                viewMode === 'svg' ? 'bg-ink text-white' : 'text-ink-soft hover:bg-paper hover:text-ink'
+              }`}
+            >
+              SVG 预览
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('editor')}
+              disabled={status !== 'ready'}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-40 ${
+                viewMode === 'editor' ? 'bg-ink text-white' : 'text-ink-soft hover:bg-paper hover:text-ink'
+              }`}
+            >
+              draw.io 编辑
+            </button>
           </div>
         )}
 

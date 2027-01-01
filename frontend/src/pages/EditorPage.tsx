@@ -26,7 +26,7 @@ import { useApp } from '../contexts/AppContext'
 import { useToast } from '../components/Toast'
 import DrawIOEditor, { type DrawIOEditorHandle } from '../components/DrawIOEditor'
 import ReferenceGallery from '../components/ReferenceGallery'
-import type { GenerationMode, GenerationStep, ProjectDiagramData, Run } from '../types'
+import type { FigureQuality, GenerationMode, GenerationStep, ProjectDiagramData, Run } from '../types'
 
 const DEFAULT_NAME = '未命名图表'
 const MAX_REFERENCE_BYTES = 8 * 1024 * 1024
@@ -62,6 +62,7 @@ const STEP_LABELS: Record<string, string> = {
   generating: '生成内容中',
   enhancing: '图像后处理增强',
   quality_check: '质量校验',
+  compiling: '编译图表并校验布局',
   quality_report: '质量评估完成',
   blueprint: '创建结构蓝图',
   components: '生成组件元素',
@@ -136,6 +137,33 @@ function triggerDownload(url: string, filename: string, revoke = false) {
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   triggerDownload(url, filename, true)
+}
+
+async function svgToPngBlob(svgText: string, scale = 2): Promise<Blob> {
+  const sourceUrl = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }))
+  try {
+    const image = new Image()
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve()
+      image.onerror = () => reject(new Error('SVG 渲染失败'))
+      image.src = sourceUrl
+    })
+    const width = image.naturalWidth || 1200
+    const height = image.naturalHeight || 800
+    const canvas = document.createElement('canvas')
+    canvas.width = width * scale
+    canvas.height = height * scale
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('浏览器不支持 Canvas 导出')
+    context.fillStyle = '#FFFFFF'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('PNG 编码失败'))), 'image/png')
+    })
+  } finally {
+    URL.revokeObjectURL(sourceUrl)
+  }
 }
 
 async function downloadImageSource(source: string, filename: string) {
@@ -276,6 +304,9 @@ export default function EditorPage() {
   const [projectName, setProjectName] = useState(DEFAULT_NAME)
   const [prompt, setPrompt] = useState('')
   const [xml, setXml] = useState<string | null>(null)
+  const [svg, setSvg] = useState<string | null>(null)
+  const [quality, setQuality] = useState<FigureQuality | null>(null)
+  const [qualityOpen, setQualityOpen] = useState(false)
   const [imageUrl, setImageUrl] = useState<string | null>(null)
   const [reference, setReference] = useState<ReferenceState | null>(null)
   const [loadingReference, setLoadingReference] = useState(false)
@@ -325,6 +356,9 @@ export default function EditorPage() {
     setProjectName(DEFAULT_NAME)
     setPrompt('')
     setXml(null)
+    setSvg(null)
+    setQuality(null)
+    setQualityOpen(false)
     setImageUrl(null)
     setReference(null)
     setSteps([])
@@ -354,6 +388,9 @@ export default function EditorPage() {
       setProjectName(project.name || DEFAULT_NAME)
       setPrompt(project.description || data.prompt || '')
       setXml(savedXml)
+      setSvg(typeof data.svg === 'string' ? data.svg : null)
+      setQuality((data.quality_report as FigureQuality | undefined) || null)
+      setQualityOpen(false)
       setImageUrl(savedImage || null)
       setReference(null)
       setSteps([])
@@ -416,10 +453,12 @@ export default function EditorPage() {
     reader.readAsDataURL(file)
   }
 
-  async function persistProject(overrides?: { xml: string | null; image: string | null; silent?: boolean }): Promise<boolean> {
+  async function persistProject(overrides?: { xml: string | null; image: string | null; svg?: string | null; quality?: FigureQuality | null; silent?: boolean }): Promise<boolean> {
     const silent = overrides?.silent ?? false
     let targetXml = overrides ? overrides.xml : xml
     const targetImage = overrides ? overrides.image : imageUrl
+    const targetSvg = overrides && 'svg' in overrides ? overrides.svg || null : svg
+    const targetQuality = overrides && 'quality' in overrides ? overrides.quality || null : quality
 
     if (!overrides && editorRef.current?.isReady()) {
       try {
@@ -447,6 +486,8 @@ export default function EditorPage() {
         prompt: description,
         xml: targetXml || '',
         image_url: targetImage || '',
+        svg: targetSvg || '',
+        quality_report: targetQuality || undefined,
       }
       let id = projectId
       if (id) {
@@ -480,6 +521,9 @@ export default function EditorPage() {
     setGenerationError(null)
     setExportOpen(false)
     setXml(null)
+    setSvg(null)
+    setQuality(null)
+    setQualityOpen(false)
     setImageUrl(null)
     setSteps([{ key: 'start', id: 'analyzing', label: '正在提交生成任务…', status: 'running' }])
     setProgressMessage('正在提交生成任务…')
@@ -594,11 +638,15 @@ export default function EditorPage() {
       const xmlText = typeof nextXml === 'string' && nextXml.trim() ? nextXml : null
       const imageText = typeof nextImage === 'string' && nextImage.trim() ? nextImage : null
       if (xmlText) setXml(xmlText)
+      const nextSvg = typeof resultData?.svg === 'string' ? resultData.svg : null
+      if (nextSvg) setSvg(nextSvg)
+      const report = resultData?.quality_report as FigureQuality | undefined
+      setQuality(report || null)
       if (imageText) setImageUrl(imageText)
       setSteps((prev) => finishRunning(prev))
       setProgressMessage('生成完成')
       toast.success('图表已生成，可直接编辑或导出')
-      await persistProject({ xml: xmlText, image: imageText, silent: true })
+      await persistProject({ xml: xmlText, image: imageText, svg: nextSvg, quality: report || null, silent: true })
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         setSteps((prev) => prev.map((step) => (step.status === 'running' ? { ...step, status: 'error', label: '已停止生成' } : step)))
@@ -635,10 +683,12 @@ export default function EditorPage() {
     setExportOpen(false)
     const fileName = sanitizeFileName(projectName === DEFAULT_NAME ? deriveProjectName(prompt) : projectName)
     try {
+      const canUseDrawio = Boolean(xml) && editorRef.current?.isReady()
+
       if (format === 'xml') {
         let targetXml = xml
-        if (editorRef.current?.isReady()) {
-          const liveXml = await editorRef.current.getXml()
+        if (canUseDrawio) {
+          const liveXml = await editorRef.current!.getXml()
           if (liveXml && liveXml.trim()) targetXml = liveXml
         }
         if (!targetXml) {
@@ -647,6 +697,29 @@ export default function EditorPage() {
         }
         downloadBlob(new Blob([targetXml], { type: 'application/xml;charset=utf-8' }), `${fileName}.drawio`)
         toast.success('已导出 .drawio 文件')
+        return
+      }
+
+      if (canUseDrawio) {
+        try {
+          const dataUrl = await editorRef.current!.exportAs(format)
+          triggerDownload(dataUrl, `${fileName}.${format}`)
+          toast.success(`已导出 ${format.toUpperCase()} 文件`)
+          return
+        } catch {
+          // Fall through to the deterministic SVG renderer.
+        }
+      }
+
+      if (svg) {
+        if (format === 'svg') {
+          downloadBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${fileName}.svg`)
+          toast.success('已导出 SVG 矢量图')
+          return
+        }
+        const pngBlob = await svgToPngBlob(svg)
+        downloadBlob(pngBlob, `${fileName}.png`)
+        toast.success('已导出 PNG 图片')
         return
       }
 
@@ -660,17 +733,7 @@ export default function EditorPage() {
         return
       }
 
-      if (!xml) {
-        toast.info('还没有可导出的内容，先生成一张图吧')
-        return
-      }
-      if (!editorRef.current?.isReady()) {
-        toast.error('画布编辑器尚未就绪，请稍候再试')
-        return
-      }
-      const dataUrl = await editorRef.current.exportAs(format)
-      triggerDownload(dataUrl, `${fileName}.${format}`)
-      toast.success(`已导出 ${format.toUpperCase()} 文件`)
+      toast.info(xml ? '画布编辑器与 SVG 产物均尚未就绪，请稍候再试' : '还没有可导出的内容，先生成一张图吧')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '导出失败，请稍后重试')
     }
@@ -1035,13 +1098,69 @@ export default function EditorPage() {
               <span className="text-line">/</span>
               <span className="font-semibold">{MODE_LABELS[mode]}模式</span>
             </div>
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  xml ? 'bg-emerald-500' : imageUrl ? 'bg-accent' : 'bg-ink-muted/40'
-                }`}
-              />
-              {xml ? '可编辑流程图' : imageUrl ? '高保真图像' : '等待生成'}
+            <div className="flex items-center gap-2">
+              {quality && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setQualityOpen((value) => !value)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-bold transition ${
+                      quality.passed
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        : 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100'
+                    }`}
+                    title={quality.issues?.join('；') || '质量检查通过'}
+                  >
+                    {quality.passed ? <CheckCircle2 className="h-3 w-3" /> : <AlertCircle className="h-3 w-3" />}
+                    质量 {quality.score} · {quality.overlaps} 重叠
+                  </button>
+                  {qualityOpen && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="关闭质量报告"
+                        tabIndex={-1}
+                        className="fixed inset-0 z-30 cursor-default"
+                        onClick={() => setQualityOpen(false)}
+                      />
+                      <div className="absolute right-0 top-full z-40 mt-2 w-72 animate-fade-up rounded-xl border border-line bg-white p-3 shadow-lift">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-extrabold text-ink">确定性质量报告</span>
+                          <span className="font-mono text-[10px] text-ink-muted">{quality.node_count} 节点 · {quality.edge_count} 连接</span>
+                        </div>
+                        <ul className="mt-2.5 space-y-2">
+                          {quality.checks.map((check) => (
+                            <li key={check.id} className="flex items-start gap-2 text-[11.5px] leading-4">
+                              {check.status === 'pass' ? (
+                                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                              ) : (
+                                <AlertCircle className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${check.status === 'fail' ? 'text-red-500' : 'text-amber-500'}`} />
+                              )}
+                              <span className="min-w-0">
+                                <span className="block font-semibold text-ink">{check.label}</span>
+                                {check.detail && <span className="block text-ink-muted">{check.detail}</span>}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        {quality.issues && quality.issues.length > 0 && (
+                          <div className="mt-2.5 border-t border-line pt-2 text-[10.5px] leading-4 text-ink-soft">
+                            {quality.issues.map((issue, idx) => <p key={idx}>· {issue}</p>)}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    xml ? 'bg-emerald-500' : svg ? 'bg-accent' : imageUrl ? 'bg-accent' : 'bg-ink-muted/40'
+                  }`}
+                />
+                {xml ? '可编辑流程图' : svg ? '确定性 SVG' : imageUrl ? '高保真图像' : '等待生成'}
+              </div>
             </div>
           </div>
 
@@ -1050,6 +1169,8 @@ export default function EditorPage() {
               <DrawIOEditor
                 ref={editorRef}
                 xml={xml}
+                svg={svg}
+                quality={quality}
                 imageUrl={imageUrl}
                 isGenerating={isGenerating}
                 generatingLabel={progressMessage}

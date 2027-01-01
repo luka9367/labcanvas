@@ -38,7 +38,8 @@ LabCanvas v0.20 已具备完整产品闭环：工作台、四模式生成、draw
 | 前端编辑器切换 Durable Runs | ✅ 已落地 | 创建 Run → SSE 重连（游标回放）→ 状态确认 → 自动保存；取消按钮调用服务端取消 |
 | 测试 | ✅ 已落地 | `tests/test_runs.py` + `tests/test_api.py` 共 9 条；真实后端草稿生成 E2E 通过 |
 | PostgreSQL/Alembic、对象存储、步骤级 checkpoint、独立 Worker 进程 | ⏳ 下一步（M1 余项） | 当前重启策略为标记 `interrupted` + 可重试，不静默续跑（避免重复计费） |
-| FigureSpec / 编译器、Model Gateway、Eval CI、多租户 | ⏳ M2–M4 | 设计见下文 §3–§6 |
+| FigureSpec v1.0 + 确定性编译器 + 几何质量 linter | ✅ 已落地（v0.22） | `domain/figure/spec.py` / `compiler.py` / `quality.py`；草稿模式产出 `FigureSpec`、draw.io XML、SVG 与质量报告；SVG 降级预览、前端 SVG→PNG 导出；质量 linter 已在测试中捕获并修复真实布局越界缺陷 |
+| Sugiyama/ELK 布局后端、draw.io 回导 IR、VLM Critic、PPTX、Golden Set Eval、Model Gateway、多租户 | ⏳ M2 余项与 M3–M4 | 设计见下文 §3–§6 |
 
 ---
 
@@ -424,7 +425,7 @@ evaluations(id, target_type, target_id, dataset_id, metrics_jsonb, judge_model, 
 **验收**：故障注入 10/10 通过；幂等测试通过；API 契约测试全绿；前端 E2E 关键路径通过。
 **预期收益**：从“演示工具”变成可靠的多实例服务基础；解决丢数据、丢任务、连接中断的核心痛点。
 
-### M2 · FigureSpec / Compiler 与确定性质量（第 5–8 周，P0/P1）
+### M2 · FigureSpec / Compiler 与确定性质量（第 5–8 周，P0/P1；v0.22 已落地 v1 编译器与几何 linter，余项进行中）
 
 **范围**：定义 `FigureSpec` JSON Schema（带版本与迁移）；实现 validator / semantic repair；确定性布局引擎（LR/TB、分组、时间线，预留 Sugiyama/ELK 适配器）；编译后端：draw.io XML、SVG、PNG（服务端渲染 + 缩略图）、PPTX（可选）；几何 linter（重叠/溢出/边交叉/对比度/字号/标签）；draw.io 导入为 Revision 的手工编辑链路；前端预览/质量报告/版本对比 UI；将现有 4 条 pipeline 重构为可组合 Step 函数（Planner / SpecComposer / Critic），移除自由文本 XML 直出路径（保留兼容回退）。
 

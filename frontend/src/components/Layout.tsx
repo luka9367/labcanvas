@@ -126,7 +126,7 @@ export default function Layout() {
             </p>
           </Link>
           <div className="mt-3.5 flex items-center justify-between px-1 font-mono text-[9.5px] uppercase tracking-[0.12em] text-ink-muted/75">
-            <span>LabCanvas v0.21.0</span>
+            <span>LabCanvas v0.22.0</span>
             <span>Local data</span>
           </div>
         </div>
