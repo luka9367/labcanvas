@@ -1,0 +1,1272 @@
+[
+  {
+    "id": "rag-pipeline",
+    "title": "RAG 方法流程",
+    "category": "pipeline",
+    "prompt": "生成一张 Retrieval-Augmented Generation (RAG) 方法流程图，从左到右包含文档切分、向量检索、上下文构建、大模型生成与引用校验五个模块，简洁学术风格。",
+    "expected": {
+      "layout": "LR",
+      "min_nodes": 4,
+      "max_nodes": 7,
+      "required_nodes": [
+        {
+          "match": [
+            "文档",
+            "切分"
+          ],
+          "type": "start"
+        },
+        {
+          "match": [
+            "检索"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "上下文"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "生成"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "校验",
+            "引用"
+          ],
+          "type": "end"
+        }
+      ],
+      "required_edges": [
+        [
+          "文档",
+          "检索"
+        ],
+        [
+          "检索",
+          "上下文"
+        ],
+        [
+          "上下文",
+          "生成"
+        ],
+        [
+          "生成",
+          "校验"
+        ]
+      ]
+    },
+    "plan": {
+      "title": "RAG 方法流程",
+      "layout": "horizontal",
+      "nodes": [
+        {
+          "id": "1",
+          "label": "文档切分",
+          "type": "start"
+        },
+        {
+          "id": "2",
+          "label": "向量检索",
+          "type": "process"
+        },
+        {
+          "id": "3",
+          "label": "上下文构建",
+          "type": "process"
+        },
+        {
+          "id": "4",
+          "label": "答案生成",
+          "type": "process"
+        },
+        {
+          "id": "5",
+          "label": "引用校验",
+          "type": "end"
+        }
+      ],
+      "edges": [
+        {
+          "from": "1",
+          "to": "2",
+          "label": ""
+        },
+        {
+          "from": "2",
+          "to": "3",
+          "label": ""
+        },
+        {
+          "from": "3",
+          "to": "4",
+          "label": ""
+        },
+        {
+          "from": "4",
+          "to": "5",
+          "label": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "transformer-architecture",
+    "title": "Transformer 架构",
+    "category": "architecture",
+    "prompt": "绘制 Transformer 模型结构图，展示输入嵌入、位置编码、多头自注意力、前馈网络和输出概率，适合论文 Method 章节。",
+    "expected": {
+      "layout": "LR",
+      "min_nodes": 4,
+      "max_nodes": 7,
+      "required_nodes": [
+        {
+          "match": [
+            "输入嵌入"
+          ],
+          "type": "start"
+        },
+        {
+          "match": [
+            "位置编码"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "多头自注意力"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "前馈网络"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "输出概率"
+          ],
+          "type": "end"
+        }
+      ],
+      "required_edges": [
+        [
+          "输入嵌入",
+          "位置编码"
+        ],
+        [
+          "位置编码",
+          "多头自注意力"
+        ],
+        [
+          "多头自注意力",
+          "前馈网络"
+        ],
+        [
+          "前馈网络",
+          "输出概率"
+        ]
+      ]
+    },
+    "plan": {
+      "title": "Transformer 架构",
+      "layout": "horizontal",
+      "nodes": [
+        {
+          "id": "1",
+          "label": "输入嵌入",
+          "type": "start"
+        },
+        {
+          "id": "2",
+          "label": "位置编码",
+          "type": "process"
+        },
+        {
+          "id": "3",
+          "label": "多头自注意力",
+          "type": "process"
+        },
+        {
+          "id": "4",
+          "label": "前馈网络",
+          "type": "process"
+        },
+        {
+          "id": "5",
+          "label": "输出概率",
+          "type": "end"
+        }
+      ],
+      "edges": [
+        {
+          "from": "1",
+          "to": "2",
+          "label": ""
+        },
+        {
+          "from": "2",
+          "to": "3",
+          "label": ""
+        },
+        {
+          "from": "3",
+          "to": "4",
+          "label": ""
+        },
+        {
+          "from": "4",
+          "to": "5",
+          "label": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "training-loop",
+    "title": "模型训练流程",
+    "category": "pipeline",
+    "prompt": "生成一个机器学习训练流程图，包含数据预处理、模型训练、模型评估和模型部署四个阶段，横向布局。",
+    "expected": {
+      "layout": "LR",
+      "min_nodes": 3,
+      "max_nodes": 6,
+      "required_nodes": [
+        {
+          "match": [
+            "数据预处理"
+          ],
+          "type": "start"
+        },
+        {
+          "match": [
+            "模型训练"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "模型评估"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "模型部署"
+          ],
+          "type": "end"
+        }
+      ],
+      "required_edges": [
+        [
+          "数据预处理",
+          "模型训练"
+        ],
+        [
+          "模型训练",
+          "模型评估"
+        ],
+        [
+          "模型评估",
+          "模型部署"
+        ]
+      ]
+    },
+    "plan": {
+      "title": "模型训练流程",
+      "layout": "horizontal",
+      "nodes": [
+        {
+          "id": "1",
+          "label": "数据预处理",
+          "type": "start"
+        },
+        {
+          "id": "2",
+          "label": "模型训练",
+          "type": "process"
+        },
+        {
+          "id": "3",
+          "label": "模型评估",
+          "type": "process"
+        },
+        {
+          "id": "4",
+          "label": "模型部署",
+          "type": "end"
+        }
+      ],
+      "edges": [
+        {
+          "from": "1",
+          "to": "2",
+          "label": ""
+        },
+        {
+          "from": "2",
+          "to": "3",
+          "label": ""
+        },
+        {
+          "from": "3",
+          "to": "4",
+          "label": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "ablation-study",
+    "title": "消融实验对比",
+    "category": "evaluation",
+    "prompt": "Create a clean academic ablation study diagram comparing baseline and three variants through metric evaluation to final conclusion.",
+    "expected": {
+      "layout": "TB",
+      "min_nodes": 5,
+      "max_nodes": 8,
+      "required_nodes": [
+        {
+          "match": [
+            "基线模型"
+          ],
+          "type": "start"
+        },
+        {
+          "match": [
+            "变体 A"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "变体 B"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "变体 C"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "指标对比"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "实验结论"
+          ],
+          "type": "end"
+        }
+      ],
+      "required_edges": [
+        [
+          "基线模型",
+          "指标对比"
+        ],
+        [
+          "变体 A",
+          "指标对比"
+        ],
+        [
+          "变体 B",
+          "指标对比"
+        ],
+        [
+          "变体 C",
+          "指标对比"
+        ],
+        [
+          "指标对比",
+          "实验结论"
+        ]
+      ]
+    },
+    "plan": {
+      "title": "消融实验对比",
+      "layout": "vertical",
+      "nodes": [
+        {
+          "id": "1",
+          "label": "基线模型",
+          "type": "start"
+        },
+        {
+          "id": "2",
+          "label": "变体 A",
+          "type": "process"
+        },
+        {
+          "id": "3",
+          "label": "变体 B",
+          "type": "process"
+        },
+        {
+          "id": "4",
+          "label": "变体 C",
+          "type": "process"
+        },
+        {
+          "id": "5",
+          "label": "指标对比",
+          "type": "process"
+        },
+        {
+          "id": "6",
+          "label": "实验结论",
+          "type": "end"
+        }
+      ],
+      "edges": [
+        {
+          "from": "1",
+          "to": "5",
+          "label": ""
+        },
+        {
+          "from": "2",
+          "to": "5",
+          "label": ""
+        },
+        {
+          "from": "3",
+          "to": "5",
+          "label": ""
+        },
+        {
+          "from": "4",
+          "to": "5",
+          "label": ""
+        },
+        {
+          "from": "5",
+          "to": "6",
+          "label": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "research-roadmap",
+    "title": "研究路线图",
+    "category": "timeline",
+    "prompt": "Design a three-year research roadmap with four milestones: problem formulation, method design, experimentation, and paper writing.",
+    "expected": {
+      "layout": "LR",
+      "min_nodes": 3,
+      "max_nodes": 6,
+      "required_nodes": [
+        {
+          "match": [
+            "问题定义"
+          ],
+          "type": "start"
+        },
+        {
+          "match": [
+            "方法设计"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "实验验证"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "论文撰写"
+          ],
+          "type": "end"
+        }
+      ],
+      "required_edges": [
+        [
+          "问题定义",
+          "方法设计"
+        ],
+        [
+          "方法设计",
+          "实验验证"
+        ],
+        [
+          "实验验证",
+          "论文撰写"
+        ]
+      ]
+    },
+    "plan": {
+      "title": "研究路线图",
+      "layout": "horizontal",
+      "nodes": [
+        {
+          "id": "1",
+          "label": "问题定义",
+          "type": "start"
+        },
+        {
+          "id": "2",
+          "label": "方法设计",
+          "type": "process"
+        },
+        {
+          "id": "3",
+          "label": "实验验证",
+          "type": "process"
+        },
+        {
+          "id": "4",
+          "label": "论文撰写",
+          "type": "end"
+        }
+      ],
+      "edges": [
+        {
+          "from": "1",
+          "to": "2",
+          "label": ""
+        },
+        {
+          "from": "2",
+          "to": "3",
+          "label": ""
+        },
+        {
+          "from": "3",
+          "to": "4",
+          "label": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "data-acceptance",
+    "title": "数据验收体系",
+    "category": "pipeline",
+    "prompt": "绘制大模型垂域数据验收流程：标注规范、自动验收、边界仲裁与质量报告。",
+    "expected": {
+      "layout": "LR",
+      "min_nodes": 3,
+      "max_nodes": 6,
+      "required_nodes": [
+        {
+          "match": [
+            "标注规范"
+          ],
+          "type": "start"
+        },
+        {
+          "match": [
+            "自动验收"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "边界仲裁"
+          ],
+          "type": "decision"
+        },
+        {
+          "match": [
+            "质量报告"
+          ],
+          "type": "end"
+        }
+      ],
+      "required_edges": [
+        [
+          "标注规范",
+          "自动验收"
+        ],
+        [
+          "自动验收",
+          "边界仲裁"
+        ],
+        [
+          "边界仲裁",
+          "质量报告"
+        ]
+      ]
+    },
+    "plan": {
+      "title": "数据验收体系",
+      "layout": "horizontal",
+      "nodes": [
+        {
+          "id": "1",
+          "label": "标注规范",
+          "type": "start"
+        },
+        {
+          "id": "2",
+          "label": "自动验收",
+          "type": "process"
+        },
+        {
+          "id": "3",
+          "label": "边界仲裁",
+          "type": "decision"
+        },
+        {
+          "id": "4",
+          "label": "质量报告",
+          "type": "end"
+        }
+      ],
+      "edges": [
+        {
+          "from": "1",
+          "to": "2",
+          "label": ""
+        },
+        {
+          "from": "2",
+          "to": "3",
+          "label": ""
+        },
+        {
+          "from": "3",
+          "to": "4",
+          "label": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "tool-agent-loop",
+    "title": "Tool-Use Agent 循环",
+    "category": "agent",
+    "prompt": "生成一个 Agent 工具调用闭环：用户输入、任务规划、工具调用、结果校验与最终回答。",
+    "expected": {
+      "layout": "LR",
+      "min_nodes": 4,
+      "max_nodes": 7,
+      "required_nodes": [
+        {
+          "match": [
+            "用户输入"
+          ],
+          "type": "start"
+        },
+        {
+          "match": [
+            "任务规划"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "工具调用"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "结果校验"
+          ],
+          "type": "decision"
+        },
+        {
+          "match": [
+            "最终回答"
+          ],
+          "type": "end"
+        }
+      ],
+      "required_edges": [
+        [
+          "用户输入",
+          "任务规划"
+        ],
+        [
+          "任务规划",
+          "工具调用"
+        ],
+        [
+          "工具调用",
+          "结果校验"
+        ],
+        [
+          "结果校验",
+          "最终回答"
+        ]
+      ]
+    },
+    "plan": {
+      "title": "Tool-Use Agent 循环",
+      "layout": "horizontal",
+      "nodes": [
+        {
+          "id": "1",
+          "label": "用户输入",
+          "type": "start"
+        },
+        {
+          "id": "2",
+          "label": "任务规划",
+          "type": "process"
+        },
+        {
+          "id": "3",
+          "label": "工具调用",
+          "type": "process"
+        },
+        {
+          "id": "4",
+          "label": "结果校验",
+          "type": "decision"
+        },
+        {
+          "id": "5",
+          "label": "最终回答",
+          "type": "end"
+        }
+      ],
+      "edges": [
+        {
+          "from": "1",
+          "to": "2",
+          "label": ""
+        },
+        {
+          "from": "2",
+          "to": "3",
+          "label": ""
+        },
+        {
+          "from": "3",
+          "to": "4",
+          "label": ""
+        },
+        {
+          "from": "4",
+          "to": "5",
+          "label": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "federated-learning",
+    "title": "联邦学习流程",
+    "category": "architecture",
+    "prompt": "Draw a vertical federated learning workflow: local training, encrypted update, central aggregation, and global broadcast.",
+    "expected": {
+      "layout": "TB",
+      "min_nodes": 3,
+      "max_nodes": 6,
+      "required_nodes": [
+        {
+          "match": [
+            "本地训练"
+          ],
+          "type": "start"
+        },
+        {
+          "match": [
+            "参数加密"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "中心聚合"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "全局下发"
+          ],
+          "type": "end"
+        }
+      ],
+      "required_edges": [
+        [
+          "本地训练",
+          "参数加密"
+        ],
+        [
+          "参数加密",
+          "中心聚合"
+        ],
+        [
+          "中心聚合",
+          "全局下发"
+        ]
+      ]
+    },
+    "plan": {
+      "title": "联邦学习流程",
+      "layout": "vertical",
+      "nodes": [
+        {
+          "id": "1",
+          "label": "本地训练",
+          "type": "start"
+        },
+        {
+          "id": "2",
+          "label": "参数加密",
+          "type": "process"
+        },
+        {
+          "id": "3",
+          "label": "中心聚合",
+          "type": "process"
+        },
+        {
+          "id": "4",
+          "label": "全局下发",
+          "type": "end"
+        }
+      ],
+      "edges": [
+        {
+          "from": "1",
+          "to": "2",
+          "label": ""
+        },
+        {
+          "from": "2",
+          "to": "3",
+          "label": ""
+        },
+        {
+          "from": "3",
+          "to": "4",
+          "label": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "multimodal-alignment",
+    "title": "多模态对齐",
+    "category": "architecture",
+    "prompt": "绘制多模态对齐训练流程：图像编码、文本编码、特征对齐、指令微调与能力评估。",
+    "expected": {
+      "layout": "LR",
+      "min_nodes": 4,
+      "max_nodes": 7,
+      "required_nodes": [
+        {
+          "match": [
+            "图像编码"
+          ],
+          "type": "start"
+        },
+        {
+          "match": [
+            "文本编码"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "特征对齐"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "指令微调"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "能力评估"
+          ],
+          "type": "end"
+        }
+      ],
+      "required_edges": [
+        [
+          "图像编码",
+          "特征对齐"
+        ],
+        [
+          "文本编码",
+          "特征对齐"
+        ],
+        [
+          "特征对齐",
+          "指令微调"
+        ],
+        [
+          "指令微调",
+          "能力评估"
+        ]
+      ]
+    },
+    "plan": {
+      "title": "多模态对齐",
+      "layout": "horizontal",
+      "nodes": [
+        {
+          "id": "1",
+          "label": "图像编码",
+          "type": "start"
+        },
+        {
+          "id": "2",
+          "label": "文本编码",
+          "type": "process"
+        },
+        {
+          "id": "3",
+          "label": "特征对齐",
+          "type": "process"
+        },
+        {
+          "id": "4",
+          "label": "指令微调",
+          "type": "process"
+        },
+        {
+          "id": "5",
+          "label": "能力评估",
+          "type": "end"
+        }
+      ],
+      "edges": [
+        {
+          "from": "1",
+          "to": "3",
+          "label": ""
+        },
+        {
+          "from": "2",
+          "to": "3",
+          "label": ""
+        },
+        {
+          "from": "3",
+          "to": "4",
+          "label": ""
+        },
+        {
+          "from": "4",
+          "to": "5",
+          "label": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "evaluation-harness",
+    "title": "评估门禁流程",
+    "category": "evaluation",
+    "prompt": "Draw an evaluation-first CI workflow: benchmark construction, metric computation, human calibration, and release gate.",
+    "expected": {
+      "layout": "LR",
+      "min_nodes": 3,
+      "max_nodes": 6,
+      "required_nodes": [
+        {
+          "match": [
+            "样本构造"
+          ],
+          "type": "start"
+        },
+        {
+          "match": [
+            "指标计算"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "人工校准"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "版本门禁"
+          ],
+          "type": "end"
+        }
+      ],
+      "required_edges": [
+        [
+          "样本构造",
+          "指标计算"
+        ],
+        [
+          "指标计算",
+          "人工校准"
+        ],
+        [
+          "人工校准",
+          "版本门禁"
+        ]
+      ]
+    },
+    "plan": {
+      "title": "评估门禁流程",
+      "layout": "horizontal",
+      "nodes": [
+        {
+          "id": "1",
+          "label": "样本构造",
+          "type": "start"
+        },
+        {
+          "id": "2",
+          "label": "指标计算",
+          "type": "process"
+        },
+        {
+          "id": "3",
+          "label": "人工校准",
+          "type": "process"
+        },
+        {
+          "id": "4",
+          "label": "版本门禁",
+          "type": "end"
+        }
+      ],
+      "edges": [
+        {
+          "from": "1",
+          "to": "2",
+          "label": ""
+        },
+        {
+          "from": "2",
+          "to": "3",
+          "label": ""
+        },
+        {
+          "from": "3",
+          "to": "4",
+          "label": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "5g-analytics",
+    "title": "5G 网络分析",
+    "category": "pipeline",
+    "prompt": "生成 5G 网络优化与精准运营流程图：网络监控、质量评估、客户画像、策略投放。",
+    "expected": {
+      "layout": "LR",
+      "min_nodes": 3,
+      "max_nodes": 6,
+      "required_nodes": [
+        {
+          "match": [
+            "网络监控"
+          ],
+          "type": "start"
+        },
+        {
+          "match": [
+            "质量评估"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "客户画像"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "策略投放"
+          ],
+          "type": "end"
+        }
+      ],
+      "required_edges": [
+        [
+          "网络监控",
+          "质量评估"
+        ],
+        [
+          "质量评估",
+          "客户画像"
+        ],
+        [
+          "客户画像",
+          "策略投放"
+        ]
+      ]
+    },
+    "plan": {
+      "title": "5G 网络分析",
+      "layout": "horizontal",
+      "nodes": [
+        {
+          "id": "1",
+          "label": "网络监控",
+          "type": "start"
+        },
+        {
+          "id": "2",
+          "label": "质量评估",
+          "type": "process"
+        },
+        {
+          "id": "3",
+          "label": "客户画像",
+          "type": "process"
+        },
+        {
+          "id": "4",
+          "label": "策略投放",
+          "type": "end"
+        }
+      ],
+      "edges": [
+        {
+          "from": "1",
+          "to": "2",
+          "label": ""
+        },
+        {
+          "from": "2",
+          "to": "3",
+          "label": ""
+        },
+        {
+          "from": "3",
+          "to": "4",
+          "label": ""
+        }
+      ]
+    }
+  },
+  {
+    "id": "traffic-assignment",
+    "title": "交通均衡求解",
+    "category": "pipeline",
+    "prompt": "Draw the traffic assignment solution pipeline: cost evaluation, adaptive line search, projection iteration, convergence check, and equilibrium output.",
+    "expected": {
+      "layout": "LR",
+      "min_nodes": 4,
+      "max_nodes": 7,
+      "required_nodes": [
+        {
+          "match": [
+            "成本函数"
+          ],
+          "type": "start"
+        },
+        {
+          "match": [
+            "自适应线搜索"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "投影迭代"
+          ],
+          "type": "process"
+        },
+        {
+          "match": [
+            "收敛判定"
+          ],
+          "type": "decision"
+        },
+        {
+          "match": [
+            "均衡解"
+          ],
+          "type": "end"
+        }
+      ],
+      "required_edges": [
+        [
+          "成本函数",
+          "自适应线搜索"
+        ],
+        [
+          "自适应线搜索",
+          "投影迭代"
+        ],
+        [
+          "投影迭代",
+          "收敛判定"
+        ],
+        [
+          "收敛判定",
+          "均衡解"
+        ]
+      ]
+    },
+    "plan": {
+      "title": "交通均衡求解",
+      "layout": "horizontal",
+      "nodes": [
+        {
+          "id": "1",
+          "label": "成本函数",
+          "type": "start"
+        },
+        {
+          "id": "2",
+          "label": "自适应线搜索",
+          "type": "process"
+        },
+        {
+          "id": "3",
+          "label": "投影迭代",
+          "type": "process"
+        },
+        {
+          "id": "4",
+          "label": "收敛判定",
+          "type": "decision"
+        },
+        {
+          "id": "5",
+          "label": "均衡解",
+          "type": "end"
+        }
+      ],
+      "edges": [
+        {
+          "from": "1",
+          "to": "2",
+          "label": ""
+        },
+        {
+          "from": "2",
+          "to": "3",
+          "label": ""
+        },
+        {
+          "from": "3",
+          "to": "4",
+          "label": ""
+        },
+        {
+          "from": "4",
+          "to": "5",
+          "label": ""
+        }
+      ]
+    }
+  }
+]
