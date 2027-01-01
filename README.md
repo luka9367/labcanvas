@@ -4,6 +4,8 @@
 
 LabCanvas 是一个面向科研人员的 AI 图表工作台：输入一段方法描述，即可通过智谱 AI 免费模型生成可继续编辑的 draw.io 流程图，或直接生成 publication-ready 的插图与信息图。内置项目管理、参考图库、PNG / SVG / XML 导出与 API Key 安全配置。
 
+> 架构升级方案（Durable Run Engine、FigureSpec 编译器、Model Gateway、Evaluation CI 与 16 周路线图）见 [docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md)。
+
 ![LabCanvas workspace](docs/screenshots/home.webp)
 
 ## 功能
