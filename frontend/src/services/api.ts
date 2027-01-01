@@ -14,6 +14,7 @@ import type {
   SettingsPayload,
   TestConnectionResponse,
   Run,
+  EvalReport,
 } from '../types'
 
 export class ApiError extends Error {
@@ -233,6 +234,18 @@ export const referencesApi = {
     })
   },
   delete: (id: string) => fetchApi(`/references/${id}`, { method: 'DELETE', timeout: 15000, retries: 0 }),
+}
+
+export const evalApi = {
+  latest: () => fetchApi<{ report: EvalReport | null }>('/evals/latest', { timeout: 10000 }),
+  list: () => fetchApi<{ reports: EvalReport[] }>('/evals', { timeout: 10000 }),
+  run: (mode: 'compiler' | 'planner' = 'compiler') =>
+    fetchApi<EvalReport>('/evals', {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+      timeout: 120000,
+      retries: 0,
+    }),
 }
 
 export const galleryApi = {

@@ -10,14 +10,15 @@ import {
   Loader2,
   Save,
   ShieldCheck,
+  Activity,
   Sparkles,
   Trash2,
 } from 'lucide-react'
-import { settingsApi } from '../services/api'
+import { evalApi, settingsApi } from '../services/api'
 import { useApp } from '../contexts/AppContext'
 import { useToast } from '../components/Toast'
 import ConfirmDialog from '../components/ConfirmDialog'
-import type { Settings } from '../types'
+import type { EvalReport, Settings } from '../types'
 
 interface TestResult {
   ok: boolean
@@ -80,10 +81,39 @@ export default function SettingsPage() {
   const [testResult, setTestResult] = useState<TestResult | null>(null)
   const [clearOpen, setClearOpen] = useState(false)
   const [clearing, setClearing] = useState(false)
+  const [benchmark, setBenchmark] = useState<EvalReport | null>(null)
+  const [benchmarkLoading, setBenchmarkLoading] = useState(true)
+  const [runningBenchmark, setRunningBenchmark] = useState(false)
 
   useEffect(() => {
     void refreshSettings()
+    void loadBenchmark()
   }, [refreshSettings])
+
+  const loadBenchmark = async () => {
+    setBenchmarkLoading(true)
+    try {
+      const response = await evalApi.latest()
+      setBenchmark(response.report || null)
+    } catch {
+      /* keep empty state */
+    } finally {
+      setBenchmarkLoading(false)
+    }
+  }
+
+  const runBenchmark = async () => {
+    setRunningBenchmark(true)
+    try {
+      const report = await evalApi.run('compiler')
+      setBenchmark(report)
+      toast.success(report.gate.passed ? '编译器基准通过' : '编译器基准未通过，请检查门禁报告')
+    } catch (error) {
+      toast.error(error instanceof Error ? `基准运行失败：${error.message}` : '基准运行失败')
+    } finally {
+      setRunningBenchmark(false)
+    }
+  }
 
   const savedHint = settings?.llm_api_key && apiKeyConfigured ? `已保存：${settings.llm_api_key}` : '粘贴你的智谱 AI API Key'
   const hasAnySavedKey = apiKeyConfigured || imageKeyConfigured
@@ -353,6 +383,61 @@ export default function SettingsPage() {
         </div>
 
         <aside className="space-y-5">
+          <section className="card p-5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="eyebrow">Golden-set eval</p>
+                <h2 className="mt-1.5 text-[13px] font-extrabold text-ink">FigureSpec 编译器基准</h2>
+              </div>
+              <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${benchmark?.gate.passed ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-line bg-paper text-ink-soft'}`}>
+                <Activity className="h-3 w-3" />
+                {benchmark ? (benchmark.gate.passed ? '门禁通过' : '门禁未通过') : '未运行'}
+              </span>
+            </div>
+
+            {benchmarkLoading ? (
+              <div className="mt-4 flex items-center gap-2 text-xs text-ink-soft">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                正在读取最近一次评估…
+              </div>
+            ) : benchmark ? (
+              <>
+                <p className="mt-2 font-mono text-[10px] leading-4 text-ink-muted">
+                  {benchmark.dataset} · {benchmark.mode} · {benchmark.prompt_version}
+                </p>
+                <div className="mt-3.5 grid grid-cols-2 gap-2">
+                  {[
+                    ['通过率', `${Math.round(benchmark.summary.pass_rate * 100)}%`],
+                    ['平均质量', `${benchmark.summary.avg_quality}`],
+                    ['节点召回', `${Math.round(benchmark.summary.node_recall * 100)}%`],
+                    ['连接召回', `${Math.round(benchmark.summary.edge_recall * 100)}%`],
+                  ].map(([label, value]) => (
+                    <div key={label} className="rounded-xl border border-line bg-paper/50 px-3 py-2">
+                      <div className="font-mono text-[9px] uppercase tracking-[0.1em] text-ink-muted">{label}</div>
+                      <div className="mt-0.5 text-sm font-extrabold text-ink">{value}</div>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-3 text-[10.5px] leading-4 text-ink-muted">
+                  {benchmark.summary.passed}/{benchmark.summary.cases} 例通过 · {benchmark.summary.total_overlaps} 处重叠 · {new Date(benchmark.created_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}
+                </p>
+              </>
+            ) : (
+              <p className="mt-3 text-[12px] leading-5 text-ink-soft">
+                尚无基准报告。运行 12 例学术图表 Golden Set，验证 XML、布局、节点/连接召回与质量门禁。
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => void runBenchmark()}
+              disabled={runningBenchmark}
+              className="btn-secondary mt-4 w-full text-xs"
+            >
+              {runningBenchmark ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Activity className="h-3.5 w-3.5" />}
+              {runningBenchmark ? '正在运行基准…' : '运行编译器基准'}
+            </button>
+          </section>
+
           <section className="card p-5">
             <div className="flex items-center gap-2.5">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />

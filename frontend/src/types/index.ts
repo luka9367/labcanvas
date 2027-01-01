@@ -156,3 +156,25 @@ export interface FigureQuality {
   checks: FigureCheck[]
   layout?: { width: number; height: number; direction: string }
 }
+
+export interface EvalSummary {
+  cases: number
+  passed: number
+  pass_rate: number
+  avg_quality: number
+  node_recall: number
+  edge_recall: number
+  xml_valid_rate: number
+  total_overlaps: number
+}
+
+export interface EvalReport {
+  id: string
+  created_at: string
+  dataset: string
+  mode: 'compiler' | 'planner'
+  prompt_version: string
+  prompt_hash: string
+  summary: EvalSummary
+  gate: { passed: boolean; thresholds: Record<string, number>; failures: string[] }
+}

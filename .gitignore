@@ -86,3 +86,6 @@ frontend/vite.config.d.ts
 # Durable run store (local runtime database)
 backend/app/data/runs.db
 backend/app/data/runs.db-*
+
+# Evaluation reports (generated at runtime)
+backend/app/data/evals/

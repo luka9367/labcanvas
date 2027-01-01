@@ -5,6 +5,7 @@ import re
 from typing import AsyncGenerator, Dict, Any
 
 from app.domain.figure.compiler import compile_drawio, compile_svg
+from app.domain.prompt.registry import get_prompt
 from app.domain.figure.quality import lint_figure
 from app.domain.figure.spec import spec_from_plan
 from app.services.pipeline.base import BasePipeline, PipelineContext, PipelineResult
@@ -29,11 +30,14 @@ class DraftPipeline(BasePipeline):
     async def execute(self, context: PipelineContext) -> PipelineResult:
         try:
             plan = await self._generate_plan(context)
+            template = get_prompt("draft-plan")
             artifact = self.compile(plan, context.prompt)
+            artifact["quality_report"]["prompt_version"] = template.identifier
+            artifact["quality_report"]["prompt_hash"] = template.hash
             return PipelineResult(
                 success=True,
                 message="Draft generated successfully",
-                data={**artifact, "plan": plan, "mode": "draft"},
+                data={**artifact, "plan": plan, "mode": "draft", "prompt_version": template.identifier, "prompt_hash": template.hash},
             )
         except Exception as e:
             return PipelineResult(success=False, message=f"Draft generation failed: {str(e)}")
@@ -42,14 +46,24 @@ class DraftPipeline(BasePipeline):
         yield json.dumps({"step": "planning", "message": "Analyzing requirements..."})
         try:
             plan = await self._generate_plan(context)
-            yield json.dumps({"step": "planning_complete", "plan": plan})
+            template = get_prompt("draft-plan")
+            yield json.dumps({
+                "step": "planning_complete",
+                "plan": plan,
+                "prompt_version": template.identifier,
+                "prompt_hash": template.hash,
+            })
             yield json.dumps({"step": "compiling", "message": "Compiling FigureSpec and validating layout..."})
             artifact = self.compile(plan, context.prompt)
+            artifact["quality_report"]["prompt_version"] = template.identifier
+            artifact["quality_report"]["prompt_hash"] = template.hash
             yield json.dumps({
                 "step": "complete",
                 **artifact,
                 "plan": plan,
                 "mode": "draft",
+                "prompt_version": template.identifier,
+                "prompt_hash": template.hash,
             })
         except Exception as e:
             yield json.dumps({"step": "error", "message": str(e)})
@@ -60,29 +74,7 @@ class DraftPipeline(BasePipeline):
 
     async def _generate_plan(self, context: PipelineContext) -> Dict[str, Any]:
         """Generate structure plan from prompt."""
-        system_prompt = """你是一个流程图结构分析专家。分析用户的需求并输出结构化的流程图设计方案。
-
-设计时必须达到以下质量基准（参考优秀学术论文插图样张）：
-- 视觉质量：高分辨率、线条清晰锐利
-- 信息密度：高密度但不拥挤，包含3-6个主要模块，每个模块有详细子组件
-- 模块数量：丰富的节点和流程框图，模块间有清晰的连接关系和数据流
-- 色彩还原度：专业学术配色（蓝色、黄色、灰色、绿色、粉色等）
-- 整体风格：学术论文图表风格，清晰的分块和边框
-- 布局构图：清晰的分栏或分块布局，流程逻辑明确，留白合理
-- 文字清晰度：所有标签必须清晰可读，字号层次分明
-
-输出JSON格式：
-{
-    "title": "流程图标题",
-    "nodes": [
-        {"id": "1", "label": "节点名称", "type": "start|process|decision|end"}
-    ],
-    "edges": [
-        {"from": "1", "to": "2", "label": "连接标签"}
-    ],
-    "layout": "horizontal|vertical",
-    "style": "简洁描述风格"
-}"""
+        system_prompt = get_prompt("draft-plan").system
 
         user_prompt = context.prompt
         if context.reference_image:
