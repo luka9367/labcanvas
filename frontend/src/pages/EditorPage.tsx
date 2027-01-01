@@ -21,7 +21,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
-import { generateApi, projectsApi } from '../services/api'
+import { figuresApi, generateApi, projectsApi } from '../services/api'
 import { useApp } from '../contexts/AppContext'
 import { useToast } from '../components/Toast'
 import DrawIOEditor, { type DrawIOEditorHandle } from '../components/DrawIOEditor'
@@ -322,6 +322,7 @@ export default function EditorPage() {
   const [loadingProject, setLoadingProject] = useState(Boolean(routeProjectId))
   const [projectError, setProjectError] = useState<string | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
+  const [refining, setRefining] = useState(false)
 
   const editorRef = useRef<DrawIOEditorHandle>(null)
   const promptRef = useRef<HTMLTextAreaElement>(null)
@@ -679,6 +680,49 @@ export default function EditorPage() {
     }
   }
 
+  const handleRoundtripRefine = async () => {
+    let targetXml = xml
+    if (editorRef.current?.isReady()) {
+      try {
+        const liveXml = await editorRef.current.getXml()
+        if (liveXml && liveXml.trim()) targetXml = liveXml
+      } catch {
+        // Fall back to the last persisted XML.
+      }
+    }
+    if (!targetXml) {
+      toast.info('还没有可校验的图表，先生成一张图吧')
+      return
+    }
+    setRefining(true)
+    try {
+      const parsed = await figuresApi.parse(targetXml)
+      const optimized = await figuresApi.optimize(parsed.spec)
+      setXml(optimized.drawio_xml)
+      setSvg(optimized.svg)
+      setQuality(optimized.quality)
+      setQualityOpen(true)
+      editorRef.current?.loadXml(optimized.drawio_xml)
+      await persistProject({
+        xml: optimized.drawio_xml,
+        image: null,
+        svg: optimized.svg,
+        quality: optimized.quality,
+        silent: true,
+      })
+      const saved = optimized.metrics.crossings_before - optimized.metrics.crossings_after
+      toast.success(
+        `已回导 ${optimized.quality.node_count} 节点并重排：交叉 ${optimized.metrics.crossings_before} → ${optimized.metrics.crossings_after}` +
+        (saved > 0 ? `（减少 ${saved}）` : '') +
+        `，质量 ${optimized.quality.score}`
+      )
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '回导校验失败')
+    } finally {
+      setRefining(false)
+    }
+  }
+
   const handleExport = async (format: 'png' | 'svg' | 'xml') => {
     setExportOpen(false)
     const fileName = sanitizeFileName(projectName === DEFAULT_NAME ? deriveProjectName(prompt) : projectName)
@@ -853,6 +897,17 @@ export default function EditorPage() {
               </>
             )}
           </div>
+          <button
+            type="button"
+            onClick={() => void handleRoundtripRefine()}
+            disabled={refining || !xml}
+            title="回导当前 draw.io 编辑 → FigureSpec → 质量校验 → 交叉最小化重排"
+            aria-label="回导校验与布局优化"
+            className="btn-secondary h-9 px-3 text-xs"
+          >
+            {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
+            <span className="hidden xl:inline">校验重排</span>
+          </button>
           <button
             type="button"
             onClick={handleSave}

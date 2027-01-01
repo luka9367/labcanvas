@@ -42,7 +42,8 @@ LabCanvas v0.20 已具备完整产品闭环：工作台、四模式生成、draw
 | Prompt Registry + Golden Set Eval v1 + CI 门禁 | ✅ 已落地（v0.23） | `domain/prompt/registry.py`、`services/evaluation_service.py`、`data/golden_set.json`（12 例）；`/api/v1/evals*`，设置页一键基准；`.github/workflows/ci.yml` 运行 pytest + `--mode compiler --gate` |
 | Model Gateway v1（退避重试、并发上限、熔断、结构化输出修复、按 Run 用量账本） | ✅ 已落地（v0.24） | `services/model_gateway.py`、`model_usage_store.py`、`model_context.py`；`/api/v1/models/health`、`/usage`；所有流水线通过依赖注入统一走网关 |
 | Multi-Provider 链、故障转移与持久化日配额 | ✅ 已落地（v0.25） | `services/gateway_router.py`、`gateway_breaker.py`、`model_budget_store.py`；Provider 注册表（`zhipu` / `openai_compatible` / `ollama`）、按 Provider 独立熔断/并发池、SQLite 日配额与按 Provider 用量归因；`/api/v1/models/providers`、`/budget` |
-| VLM Critic、Planner 模式回归看板、Sugiyama/ELK 布局、draw.io 回导 IR、PPTX、多租户 | ⏳ M2 余项与 M3–M4 | 设计见下文 §3–§6 |
+| draw.io 回导 FigureSpec + 两趟重心法布局优化 | ✅ 已落地（v0.26） | `domain/figure/roundtrip.py`、`/api/v1/figures/parse`、`/optimize`；XML → IR → 质量重检 → 交叉最小化 → 重编译，编辑器一键「校验重排」 |
+| VLM Critic、Planner 模式回归看板、ELK 布局、PPTX、多租户 | ⏳ M2 余项与 M3–M4 | 设计见下文 §3–§6 |
 
 ---
 

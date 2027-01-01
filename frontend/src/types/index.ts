@@ -236,6 +236,26 @@ export interface BudgetStatus {
   exceeded: boolean
 }
 
+export interface FigureParseResponse {
+  success: boolean
+  spec: Record<string, unknown>
+  repairs: string[]
+  fidelity: { exact: boolean; node_count: number; edge_count: number }
+  quality: FigureQuality
+  drawio_xml: string
+  svg: string
+}
+
+export interface FigureOptimizeResponse {
+  success: boolean
+  spec: Record<string, unknown>
+  metrics: { crossings_before: number; crossings_after: number; improved: boolean; order_changed: boolean }
+  repairs: string[]
+  drawio_xml: string
+  svg: string
+  quality: FigureQuality
+}
+
 export interface GatewayProviders {
   success: boolean
   chain: string[]

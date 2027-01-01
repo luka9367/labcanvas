@@ -15,6 +15,8 @@ import type {
   TestConnectionResponse,
   Run,
   EvalReport,
+  FigureOptimizeResponse,
+  FigureParseResponse,
   BudgetStatus,
   GatewayProviders,
   ModelHealth,
@@ -226,6 +228,19 @@ export const modelsApi = {
       body: JSON.stringify(payload),
       timeout: 10000,
     }),
+}
+
+export const figuresApi = {
+  parse: (xml: string) => fetchApi<FigureParseResponse>('/figures/parse', {
+    method: 'POST',
+    body: JSON.stringify({ xml }),
+    timeout: 20000,
+  }),
+  optimize: (spec: Record<string, unknown>) => fetchApi<FigureOptimizeResponse>('/figures/optimize', {
+    method: 'POST',
+    body: JSON.stringify({ spec }),
+    timeout: 20000,
+  }),
 }
 
 export const referencesApi = {
