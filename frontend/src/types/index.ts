@@ -178,3 +178,27 @@ export interface EvalReport {
   summary: EvalSummary
   gate: { passed: boolean; thresholds: Record<string, number>; failures: string[] }
 }
+
+export interface ModelHealth {
+  success: boolean
+  provider: string
+  models: { text: string; image: string }
+  circuit_breaker: {
+    state: 'closed' | 'open' | 'half-open' | 'degraded'
+    consecutive_failures: number
+    cooldown_remaining_s: number
+    threshold: number
+    last_error?: string | null
+  }
+  concurrency: { text: number; image: number }
+  base_retry_delay_s: number
+  usage_24h: {
+    total_calls: number
+    success_calls: number
+    failed_calls: number
+    total_tokens: number
+    avg_latency_ms: number
+    retry_calls: number
+    by_model: Record<string, number>
+  }
+}

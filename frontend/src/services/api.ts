@@ -15,6 +15,7 @@ import type {
   TestConnectionResponse,
   Run,
   EvalReport,
+  ModelHealth,
 } from '../types'
 
 export class ApiError extends Error {
@@ -214,6 +215,8 @@ export const elementsApi = {
 export const modelsApi = {
   list: () => fetchApi('/models', { timeout: 10000 }),
   getProviders: () => fetchApi('/models/providers', { timeout: 10000 }),
+  health: () => fetchApi<ModelHealth>('/models/health', { timeout: 10000 }),
+  usage: (hours = 24) => fetchApi(`/models/usage?hours=${hours}`, { timeout: 10000 }),
 }
 
 export const referencesApi = {

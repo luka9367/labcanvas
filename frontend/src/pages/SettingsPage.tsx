@@ -8,17 +8,18 @@ import {
   EyeOff,
   KeyRound,
   Loader2,
+  RefreshCw,
   Save,
   ShieldCheck,
   Activity,
   Sparkles,
   Trash2,
 } from 'lucide-react'
-import { evalApi, settingsApi } from '../services/api'
+import { evalApi, modelsApi, settingsApi } from '../services/api'
 import { useApp } from '../contexts/AppContext'
 import { useToast } from '../components/Toast'
 import ConfirmDialog from '../components/ConfirmDialog'
-import type { EvalReport, Settings } from '../types'
+import type { EvalReport, ModelHealth, Settings } from '../types'
 
 interface TestResult {
   ok: boolean
@@ -84,11 +85,21 @@ export default function SettingsPage() {
   const [benchmark, setBenchmark] = useState<EvalReport | null>(null)
   const [benchmarkLoading, setBenchmarkLoading] = useState(true)
   const [runningBenchmark, setRunningBenchmark] = useState(false)
+  const [gateway, setGateway] = useState<ModelHealth | null>(null)
 
   useEffect(() => {
     void refreshSettings()
     void loadBenchmark()
+    void loadGateway()
   }, [refreshSettings])
+
+  const loadGateway = async () => {
+    try {
+      setGateway(await modelsApi.health())
+    } catch {
+      /* keep empty state */
+    }
+  }
 
   const loadBenchmark = async () => {
     setBenchmarkLoading(true)
@@ -435,6 +446,64 @@ export default function SettingsPage() {
             >
               {runningBenchmark ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Activity className="h-3.5 w-3.5" />}
               {runningBenchmark ? '正在运行基准…' : '运行编译器基准'}
+            </button>
+          </section>
+
+          <section className="card p-5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="eyebrow">Model gateway</p>
+                <h2 className="mt-1.5 text-[13px] font-extrabold text-ink">模型网关状态</h2>
+              </div>
+              <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                gateway?.circuit_breaker.state === 'open'
+                  ? 'border-red-200 bg-red-50 text-red-700'
+                  : gateway?.circuit_breaker.state === 'closed'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                    : 'border-amber-200 bg-amber-50 text-amber-700'
+              }`}>
+                <Activity className="h-3 w-3" />
+                {!gateway ? '未知' : gateway.circuit_breaker.state === 'closed' ? '正常' : gateway.circuit_breaker.state === 'open' ? '熔断中' : '恢复探测'}
+              </span>
+            </div>
+
+            {gateway ? (
+              <>
+                <p className="mt-2 text-[10.5px] leading-4 text-ink-muted">
+                  {gateway.provider} · {gateway.models.text} / {gateway.models.image}
+                </p>
+                <div className="mt-3.5 grid grid-cols-2 gap-2">
+                  {[
+                    ['24h 调用', `${gateway.usage_24h.total_calls}`],
+                    ['失败 / 重试', `${gateway.usage_24h.failed_calls} / ${gateway.usage_24h.retry_calls}`],
+                    ['24h Tokens', `${gateway.usage_24h.total_tokens}`],
+                    ['平均延迟', `${Math.round(gateway.usage_24h.avg_latency_ms)} ms`],
+                  ].map(([label, value]) => (
+                    <div key={label} className="rounded-xl border border-line bg-paper/50 px-3 py-2">
+                      <div className="font-mono text-[9px] uppercase tracking-[0.1em] text-ink-muted">{label}</div>
+                      <div className="mt-0.5 text-sm font-extrabold text-ink">{value}</div>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-3 text-[10.5px] leading-4 text-ink-muted">
+                  并发 text {gateway.concurrency.text} · image {gateway.concurrency.image} · 熔断阈值 {gateway.circuit_breaker.threshold} 次失败
+                </p>
+                {gateway.circuit_breaker.last_error && (
+                  <p className="mt-1.5 truncate text-[10px] text-amber-700" title={gateway.circuit_breaker.last_error}>
+                    最近错误：{gateway.circuit_breaker.last_error}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="mt-3 text-[12px] leading-5 text-ink-soft">尚未获取网关状态。</p>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadGateway()}
+              className="btn-secondary mt-4 w-full text-xs"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              刷新网关状态
             </button>
           </section>
 

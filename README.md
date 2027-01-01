@@ -11,6 +11,7 @@ LabCanvas 是一个面向科研人员的 AI 图表工作台：输入一段方法
 ## 功能
 
 - **四种生成方式**：自动（AI 选择合适路径）、草稿（可编辑 draw.io XML）、图像（CogView 高保真插图）、组装（结构化拼装）
+- **Model Gateway（v0.24）**：统一收束所有模型调用，具备指数退避快速重试、并发上限、熔断/半开探测、结构化 JSON 输出校验与自动修复、按 Run/Request 关联的 token/延迟/错误账本；`/api/v1/models/health` 与设置页可实时查看网关状态。
 - **Prompt 版本化与 Golden Set 评估（v0.23）**：草稿规划 Prompt 以 `draft-plan:v1.0/v1.1` 注册并记录 hash；内置 12 例学术图表 Golden Set，提供确定性编译器基准、节点/连接召回与质量门禁，可在设置页一键运行，也通过 GitHub Actions CI 把守。
 - **FigureSpec 编译器与质量门禁（v0.22）**：草稿模式先把模型规划归一化成强类型 `FigureSpec`，再由确定性分层布局编译出 draw.io XML 与 SVG，并运行 XML 有效性、节点重叠、越界、悬空边、标签覆盖等检查，展示质量分；draw.io 不可达时自动显示 SVG 预览并仍可导出 SVG / PNG / .drawio。
 - **Durable Runs（v0.21）**：生成任务先落库再执行；支持 `Idempotency-Key` 幂等创建、`Last-Event-ID` / `after` 的 SSE 事件回放、取消、失败分类与重试；服务重启时自动把中断任务标记为 `interrupted`，不静默重复计费
@@ -164,6 +165,7 @@ npm run build
 | `GET` | `/api/v1/evals/golden` / `/prompts` | Golden Set 样例 / Prompt 版本注册表 |
 | `POST` / `GET` | `/api/v1/evals` | 运行评估（compiler/planner）/ 历史报告列表 |
 | `GET` | `/api/v1/evals/latest` / `/{id}` | 最近一次或指定评估报告 |
+| `GET` | `/api/v1/models/health` / `/usage` | Model Gateway 熔断/并发状态与用量账本 |
 | `GET / POST` | `/api/v1/projects` | 项目列表 / 新建项目 |
 | `GET / PUT / DELETE` | `/api/v1/projects/{id}` | 获取 / 保存 / 删除项目（含 `diagram_data`） |
 | `GET / POST` | `/api/v1/settings` | 获取（掩码）/ 更新设置 |
@@ -174,6 +176,7 @@ npm run build
 
 ## 已知边界与说明
 
+- **模型网关 v1**：默认 Provider 为智谱 AI 免费模型，内存熔断器在进程重启后重置；用量账本写入 `backend/app/data/runs.db`，可通过 `/api/v1/runs/{id}` 关联查看。多 Provider 适配（OpenAI-compatible / Ollama）和持久化配额见架构 RFC M3。
 - **评估模式**：Golden Set 的 `compiler` 模式无需 API Key，可在 CI 中零成本运行并守门；`planner` 模式会实际调用草稿规划模型（需配置 Key），用于 Prompt / 模型版本对比。
 - **FigureSpec 编译器 v1**：当前覆盖草稿模式的流程/架构/时间线类图表，使用确定性分层布局与几何 linter；组装模式和图像模式仍沿用现有管线，视觉级 VLM Critic、draw.io 手工编辑回导 FigureSpec、PPTX 后端见架构 RFC M2。
 - **Durable Runs v1**：任务与事件默认持久化在 `backend/app/data/runs.db`（SQLite WAL，已 `.gitignore`），单节点内由后台 asyncio 任务执行。服务重启后，运行中的任务会被标记为 `interrupted` 并可调用 `/retry` 重试（不做步骤级静默续跑，避免重复调用模型）；步骤级检查点、独立 Worker 消费进程、PostgreSQL / 对象存储属于 `docs/ARCHITECTURE_V2.md` 中 M1 的后续工作。

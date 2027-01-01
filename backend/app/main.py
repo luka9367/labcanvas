@@ -2,6 +2,7 @@
 
 import logging
 import time
+import uuid
 import traceback
 from contextlib import asynccontextmanager
 
@@ -13,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings, STATIC_DIR, CORS_ORIGINS, API_V1_PREFIX
 from app.api.v1.router import api_router
+from app.services.model_context import CURRENT_REQUEST_ID
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +146,18 @@ def create_app() -> FastAPI:
     @app.get("/api/v1/health")
     async def api_health_check():
         return {"status": "ok", "version": settings.VERSION}
+
+    # Outermost request correlation: propagate request id to gateway logs/ledger.
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        request_id = (request.headers.get("x-request-id") or uuid.uuid4().hex[:12]).strip()[:64]
+        token = CURRENT_REQUEST_ID.set(request_id)
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = request_id
+            return response
+        finally:
+            CURRENT_REQUEST_ID.reset(token)
 
     # Static files: /static serves gallery + uploaded assets; / serves the SPA.
     # Deep links such as /editor, /gallery and /settings must return index.html.

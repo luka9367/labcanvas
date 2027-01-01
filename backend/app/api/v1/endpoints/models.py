@@ -1,6 +1,9 @@
 """Model management endpoints."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
+
+from app.services.model_gateway import get_model_gateway
+from app.services.model_usage_store import get_model_usage_store
 
 router = APIRouter()
 
@@ -61,3 +64,15 @@ async def list_providers():
             }
         ],
     }
+
+
+@router.get("/health")
+async def gateway_health():
+    """Circuit breaker, concurrency limits and 24h usage summary."""
+    return {"success": True, **get_model_gateway().status()}
+
+
+@router.get("/usage")
+async def model_usage(hours: float = Query(24, ge=1, le=168)):
+    """Recent outbound model usage ledger summary."""
+    return {"success": True, "summary": get_model_usage_store().summary(hours)}

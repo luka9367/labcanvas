@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Optional
 
 from app.core.config import DATA_DIR
+from app.services.model_context import CURRENT_RUN_ID
 from app.services.run_store import RunStore, TERMINAL_STATUSES, utcnow
 
 logger = logging.getLogger(__name__)
@@ -174,7 +175,11 @@ class RunManager:
     async def _run(self, run_id: str) -> None:
         try:
             async with self._semaphore():
-                await self._execute(run_id)
+                token = CURRENT_RUN_ID.set(run_id)
+                try:
+                    await self._execute(run_id)
+                finally:
+                    CURRENT_RUN_ID.reset(token)
         except asyncio.CancelledError:
             current = self.store.get_run(run_id)
             if current and current["status"] not in TERMINAL_STATUSES:

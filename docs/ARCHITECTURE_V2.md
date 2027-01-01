@@ -40,7 +40,8 @@ LabCanvas v0.20 已具备完整产品闭环：工作台、四模式生成、draw
 | PostgreSQL/Alembic、对象存储、步骤级 checkpoint、独立 Worker 进程 | ⏳ 下一步（M1 余项） | 当前重启策略为标记 `interrupted` + 可重试，不静默续跑（避免重复计费） |
 | FigureSpec v1.0 + 确定性编译器 + 几何质量 linter | ✅ 已落地（v0.22） | `domain/figure/spec.py` / `compiler.py` / `quality.py`；草稿模式产出 `FigureSpec`、draw.io XML、SVG 与质量报告；SVG 降级预览、前端 SVG→PNG 导出；质量 linter 已在测试中捕获并修复真实布局越界缺陷 |
 | Prompt Registry + Golden Set Eval v1 + CI 门禁 | ✅ 已落地（v0.23） | `domain/prompt/registry.py`、`services/evaluation_service.py`、`data/golden_set.json`（12 例）；`/api/v1/evals*`，设置页一键基准；`.github/workflows/ci.yml` 运行 pytest + `--mode compiler --gate` |
-| VLM Critic、Planner 模式回归看板、Sugiyama/ELK 布局、draw.io 回导 IR、PPTX、Model Gateway、多租户 | ⏳ M2 余项与 M3–M4 | 设计见下文 §3–§6 |
+| Model Gateway v1（退避重试、并发上限、熔断、结构化输出修复、按 Run 用量账本） | ✅ 已落地（v0.24） | `services/model_gateway.py`、`model_usage_store.py`、`model_context.py`；`/api/v1/models/health`、`/usage`；所有流水线通过依赖注入统一走网关 |
+| VLM Critic、Planner 模式回归看板、多 Provider 适配与持久化配额、Sugiyama/ELK 布局、draw.io 回导 IR、PPTX、多租户 | ⏳ M2 余项与 M3–M4 | 设计见下文 §3–§6 |
 
 ---
 
@@ -435,7 +436,7 @@ evaluations(id, target_type, target_id, dataset_id, metrics_jsonb, judge_model, 
 **验收**：每个生成结果都有 FigureSpec + 质量报告；手工编辑生成子修订；回归基线对比报告。
 **预期收益**：核心竞争壁垒形成——从“让模型画图”变成“编译并验证图表”；质量方差显著下降，导出/编辑不再依赖单一路径。
 
-### M3 · Model Gateway、Prompt Registry 与 Eval CI（第 9–12 周，P1；v0.23 已落地 Prompt Registry 与 Golden Set compiler 门禁）
+### M3 · Model Gateway、Prompt Registry 与 Eval CI（第 9–12 周，P1；v0.23–v0.24 已落地 Golden Set 门禁与 Model Gateway v1）
 
 **范围**：Model Gateway（智谱、OpenAI-compatible、Ollama 本地适配；结构化输出与 schema 修复；并发池、限流、熔断、预算、成本账本）；Provider 密钥加密与工作区隔离；Prompt Registry（模板版本、模型兼容矩阵、A/B 实验）；Evaluation Harness（确定性 linter + 校准 VLM judge + 人工锚点）；CI 质量门禁与 Eval 看板；OpenTelemetry + Prometheus + Grafana + 告警；压测与 SLO 验收。
 

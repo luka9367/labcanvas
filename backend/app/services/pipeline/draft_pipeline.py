@@ -1,6 +1,7 @@
 """Draft mode pipeline - deterministic FigureSpec compiler for editable wireframes."""
 
 import json
+import logging
 import re
 from typing import AsyncGenerator, Dict, Any
 
@@ -9,6 +10,8 @@ from app.domain.prompt.registry import get_prompt
 from app.domain.figure.quality import lint_figure
 from app.domain.figure.spec import spec_from_plan
 from app.services.pipeline.base import BasePipeline, PipelineContext, PipelineResult
+
+logger = logging.getLogger(__name__)
 
 
 class DraftPipeline(BasePipeline):
@@ -37,7 +40,11 @@ class DraftPipeline(BasePipeline):
             return PipelineResult(
                 success=True,
                 message="Draft generated successfully",
-                data={**artifact, "plan": plan, "mode": "draft", "prompt_version": template.identifier, "prompt_hash": template.hash},
+                data={
+                    **artifact, "plan": plan, "mode": "draft",
+                    "prompt_version": template.identifier, "prompt_hash": template.hash,
+                    "gateway": getattr(self, "plan_meta", {}),
+                },
             )
         except Exception as e:
             return PipelineResult(success=False, message=f"Draft generation failed: {str(e)}")
@@ -47,11 +54,13 @@ class DraftPipeline(BasePipeline):
         try:
             plan = await self._generate_plan(context)
             template = get_prompt("draft-plan")
+            gateway_meta = getattr(self, "plan_meta", {})
             yield json.dumps({
                 "step": "planning_complete",
                 "plan": plan,
                 "prompt_version": template.identifier,
                 "prompt_hash": template.hash,
+                "gateway": gateway_meta,
             })
             yield json.dumps({"step": "compiling", "message": "Compiling FigureSpec and validating layout..."})
             artifact = self.compile(plan, context.prompt)
@@ -64,6 +73,7 @@ class DraftPipeline(BasePipeline):
                 "mode": "draft",
                 "prompt_version": template.identifier,
                 "prompt_hash": template.hash,
+                "gateway": gateway_meta,
             })
         except Exception as e:
             yield json.dumps({"step": "error", "message": str(e)})
@@ -87,14 +97,26 @@ class DraftPipeline(BasePipeline):
             {"role": "user", "content": user_prompt}
         ]
         
+        def _validate_plan(obj: Any) -> Dict[str, Any]:
+            if not isinstance(obj, dict):
+                raise ValueError("计划必须是 JSON 对象")
+            nodes = obj.get("nodes")
+            if not isinstance(nodes, list) or not nodes:
+                raise ValueError("计划必须包含非空 nodes 数组")
+            if not isinstance(obj.get("edges", []), list):
+                raise ValueError("计划中的 edges 必须是数组")
+            return obj
+
         try:
-            response = await self.llm.chat_completion(
-                messages,
-                temperature=0.3,
-            )
-            
+            if hasattr(self.llm, "generate_structured"):
+                plan, meta = await self.llm.generate_structured(
+                    messages, _validate_plan, max_repairs=1
+                )
+                self.plan_meta = meta
+                return plan
+
+            response = await self.llm.chat_completion(messages, temperature=0.3)
             content = await self.llm.extract_xml_from_response(response)
-            
             try:
                 return json.loads(content)
             except json.JSONDecodeError:
@@ -108,7 +130,8 @@ class DraftPipeline(BasePipeline):
                     return json.loads(json_match.group(0))
                 raise ValueError("Failed to parse plan JSON")
         except Exception as e:
-            print(f"Plan generation error: {e}")
+            logger.warning("Plan generation error: %s", e)
+            self.plan_meta = {"status": "fallback", "error": str(e)[:200]}
             # Return default plan
             return {
                 "title": "流程图",
