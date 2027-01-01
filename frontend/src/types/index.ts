@@ -116,3 +116,21 @@ export interface TestConnectionResponse {
   message: string
   latency_ms?: number
 }
+
+export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled' | 'interrupted'
+
+export interface Run {
+  id: string
+  status: RunStatus
+  prompt: string
+  mode: GenerationMode
+  result?: { xml?: string; image_url?: string; [key: string]: unknown } | null
+  error_code?: string | null
+  error_message?: string | null
+  retry_of?: string | null
+  created_at?: string
+  started_at?: string | null
+  ended_at?: string | null
+  updated_at?: string
+  events_max_seq?: number
+}

@@ -26,7 +26,7 @@ import { useApp } from '../contexts/AppContext'
 import { useToast } from '../components/Toast'
 import DrawIOEditor, { type DrawIOEditorHandle } from '../components/DrawIOEditor'
 import ReferenceGallery from '../components/ReferenceGallery'
-import type { GenerationMode, GenerationStep, ProjectDiagramData } from '../types'
+import type { GenerationMode, GenerationStep, ProjectDiagramData, Run } from '../types'
 
 const DEFAULT_NAME = '未命名图表'
 const MAX_REFERENCE_BYTES = 8 * 1024 * 1024
@@ -171,6 +171,9 @@ function applyLiveEvent(prev: LiveStep[], data: any): LiveStep[] {
       { key, id: stepId, label: selected ? `已选择「${selected}」模式` : '已选择生成模式', status: 'complete' },
     ]
   }
+  if (stepId === 'canceled') {
+    return prev
+  }
   if (stepId === 'error' || data?.status === 'error') {
     return [...finishRunning(prev), { key, id: 'error', label: message || '生成失败', status: 'error' }]
   }
@@ -204,22 +207,46 @@ function applyLiveEvent(prev: LiveStep[], data: any): LiveStep[] {
   return [...finishRunning(prev), { key, id: stepId, label, status: 'running' }]
 }
 
-async function readSseStream(response: Response, onEvent: (data: any) => void) {
+async function readSseStream(response: Response, onEvent: (data: any, eventId?: string) => void) {
   const reader = response.body?.getReader()
   if (!reader) throw new Error('当前浏览器不支持流式响应')
   const decoder = new TextDecoder()
   let buffer = ''
-  const handleLine = (line: string) => {
-    const trimmed = line.trim()
-    if (!trimmed.startsWith('data:')) return
-    const payload = trimmed.slice(5).trim()
-    if (!payload || payload === '[DONE]') return
+  let dataLines: string[] = []
+  let eventId: string | undefined
+
+  const flushEvent = () => {
+    if (dataLines.length === 0) {
+      eventId = undefined
+      return
+    }
+    const raw = dataLines.join('\n')
+    dataLines = []
+    const id = eventId
+    eventId = undefined
+    if (!raw || raw === '[DONE]') return
     try {
-      onEvent(JSON.parse(payload))
+      onEvent(JSON.parse(raw), id)
     } catch {
-      /* ignore malformed events */
+      /* ignore malformed event payloads */
     }
   }
+
+  const handleLine = (line: string) => {
+    const clean = line.endsWith('\r') ? line.slice(0, -1) : line
+    if (clean === '') {
+      flushEvent()
+      return
+    }
+    if (clean.startsWith(':')) return
+    const colon = clean.indexOf(':')
+    const field = colon === -1 ? clean : clean.slice(0, colon)
+    let value = colon === -1 ? '' : clean.slice(colon + 1)
+    if (value.startsWith(' ')) value = value.slice(1)
+    if (field === 'data') dataLines.push(value)
+    else if (field === 'id') eventId = value
+  }
+
   while (true) {
     const { done, value } = await reader.read()
     buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
@@ -232,7 +259,11 @@ async function readSseStream(response: Response, onEvent: (data: any) => void) {
     if (done) break
   }
   if (buffer.trim()) handleLine(buffer)
+  flushEvent()
 }
+
+const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms))
+const TERMINAL_RUN_STATUSES = new Set(['succeeded', 'failed', 'canceled', 'interrupted'])
 
 export default function EditorPage() {
   const { projectId: routeProjectId } = useParams<{ projectId?: string }>()
@@ -265,6 +296,7 @@ export default function EditorPage() {
   const promptRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const runIdRef = useRef<string | null>(null)
   const loadedProjectRef = useRef<string | null>(null)
   const mode: GenerationMode = generationMode
 
@@ -449,53 +481,114 @@ export default function EditorPage() {
     setExportOpen(false)
     setXml(null)
     setImageUrl(null)
-    setSteps([{ key: 'start', id: 'analyzing', label: '正在连接模型…', status: 'running' }])
-    setProgressMessage('正在分析需求…')
+    setSteps([{ key: 'start', id: 'analyzing', label: '正在提交生成任务…', status: 'running' }])
+    setProgressMessage('正在提交生成任务…')
     setIsGenerating(true)
 
     const controller = new AbortController()
     abortRef.current = controller
+    const idempotencyKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `run-${crypto.randomUUID()}`
+        : `run-${Date.now()}-${Math.random().toString(36).slice(2)}`
+
+    let runId: string | null = null
     let finalData: any = null
     let streamError: string | null = null
 
     try {
-      const response = await generateApi.generateStream(
+      const created = await generateApi.createRun(
         {
           prompt: prompt.trim(),
           mode,
           reference_image: reference?.base64 || undefined,
           language: 'zh',
         },
-        controller.signal
+        idempotencyKey
       )
+      runId = created.run?.id || null
+      if (!runId) throw new Error('服务器未返回任务 ID，请重试')
+      runIdRef.current = runId
 
-      if (!response.ok || !response.body) {
-        let detail = `请求失败（HTTP ${response.status}）`
+      let cursor = 0
+      let terminalRun: Run | null = null
+      let reconnectAttempt = 0
+
+      while (!controller.signal.aborted) {
         try {
-          const payload = await response.json()
-          if (typeof payload?.detail === 'string') detail = payload.detail
-          else if (Array.isArray(payload?.detail) && payload.detail[0]?.msg) detail = String(payload.detail[0].msg)
-        } catch {
-          /* keep default */
+          const response = await generateApi.runEvents(runId, cursor, controller.signal)
+          if (!response.ok || !response.body) {
+            let detail = `任务事件流连接失败（HTTP ${response.status}）`
+            try {
+              const payload = await response.json()
+              if (typeof payload?.detail === 'string') detail = payload.detail
+            } catch {
+              /* keep default */
+            }
+            throw new Error(detail)
+          }
+          await readSseStream(response, (data, eventId) => {
+            if (eventId) {
+              const seq = Number(eventId)
+              if (Number.isFinite(seq)) cursor = Math.max(cursor, seq)
+            }
+            const message = typeof data?.message === 'string' ? data.message.trim() : ''
+            if (message) setProgressMessage(message)
+            setSteps((prev) => applyLiveEvent(prev, data))
+            if (data?.step === 'complete' || data?.step === 'finished') finalData = data
+            if (data?.step === 'error' || data?.status === 'error') streamError = message || '生成失败'
+          })
+        } catch (streamFailure) {
+          if (
+            controller.signal.aborted ||
+            (streamFailure instanceof DOMException && streamFailure.name === 'AbortError')
+          ) {
+            throw streamFailure
+          }
+          if (reconnectAttempt >= 2) throw streamFailure
+          reconnectAttempt += 1
+          setProgressMessage('事件流中断，正在重连…')
+          await sleep(400 * reconnectAttempt)
+          continue
         }
-        if (response.status === 422) detail = '描述内容不合法，请检查后重试（最多 8000 字）'
-        throw new Error(detail)
+
+        if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError')
+
+        let statusChecked = false
+        for (let statusTry = 0; statusTry < 3; statusTry += 1) {
+          try {
+            const statusResponse = await generateApi.getRun(runId)
+            terminalRun = statusResponse.run
+            statusChecked = true
+            break
+          } catch (statusFailure) {
+            if (statusTry === 2) throw statusFailure
+            await sleep(300 * (statusTry + 1))
+          }
+        }
+        if (!statusChecked || !terminalRun) throw new Error('无法确认生成任务状态，请稍后重试')
+
+        if (TERMINAL_RUN_STATUSES.has(terminalRun.status)) break
+        reconnectAttempt += 1
+        if (reconnectAttempt > 5) throw new Error('任务长时间未完成，请稍后在最近项目中查看状态')
+        await sleep(400 * reconnectAttempt)
       }
 
-      await readSseStream(response, (data) => {
-        const message = typeof data?.message === 'string' ? data.message.trim() : ''
-        if (message) setProgressMessage(message)
-        setSteps((prev) => applyLiveEvent(prev, data))
-        if (data?.step === 'complete' || data?.step === 'finished') finalData = data
-        if (data?.step === 'error' || data?.status === 'error') streamError = message || '生成失败'
-      })
+      if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError')
+      if (!terminalRun) throw new Error('生成任务未返回最终状态')
+      if (terminalRun.status === 'canceled') throw new DOMException('Aborted', 'AbortError')
+      if (terminalRun.status === 'interrupted') {
+        throw new Error(terminalRun.error_message || '服务重启导致任务中断，请重试')
+      }
+      if (terminalRun.status === 'failed') {
+        throw new Error(streamError || terminalRun.error_message || '生成失败，请稍后重试')
+      }
 
-      if (streamError) throw new Error(streamError)
-      if (!finalData) throw new Error('生成已中断，未收到最终结果，请重试')
-
-      const nested = finalData?.data && typeof finalData.data === 'object' ? finalData.data : {}
-      const nextXml = finalData?.xml ?? nested?.xml ?? null
-      const nextImage = finalData?.image_url ?? nested?.image_url ?? null
+      const resultData = finalData || terminalRun.result || null
+      if (!resultData) throw new Error('生成已结束，但未返回图表内容，请重试')
+      const nested = resultData?.data && typeof resultData.data === 'object' ? resultData.data : {}
+      const nextXml = resultData?.xml ?? nested?.xml ?? null
+      const nextImage = resultData?.image_url ?? nested?.image_url ?? null
       if (!nextXml && !nextImage) throw new Error('生成已结束，但未返回图表内容，请重试')
 
       const xmlText = typeof nextXml === 'string' && nextXml.trim() ? nextXml : null
@@ -522,13 +615,20 @@ export default function EditorPage() {
         toast.error(message)
       }
     } finally {
+      runIdRef.current = null
       abortRef.current = null
       setIsGenerating(false)
     }
   }
 
   const handleStop = () => {
+    const activeRunId = runIdRef.current
     abortRef.current?.abort()
+    if (activeRunId) {
+      void generateApi.cancelRun(activeRunId).catch(() => {
+        /* local abort already stops the UI; server cancellation is best-effort */
+      })
+    }
   }
 
   const handleExport = async (format: 'png' | 'svg' | 'xml') => {

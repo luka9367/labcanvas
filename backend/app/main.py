@@ -60,9 +60,17 @@ async def lifespan(app: FastAPI):
         print("Gallery images initialized")
     except Exception as e:
         print(f"Warning: Failed to initialize gallery images: {e}")
-    
+
+    # Recover durable runs left active by a previous process.
+    from app.services.run_manager import get_run_manager
+    run_manager = get_run_manager()
+    recovered = run_manager.recover_interrupted()
+    if recovered:
+        logger.warning("Marked %d interrupted run(s) as interrupted after restart", recovered)
+
     yield
     # Shutdown
+    await run_manager.shutdown()
     logger.info("Shutting down LabCanvas API server")
 
 

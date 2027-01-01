@@ -13,6 +13,7 @@ import type {
   Settings,
   SettingsPayload,
   TestConnectionResponse,
+  Run,
 } from '../types'
 
 export class ApiError extends Error {
@@ -135,6 +136,33 @@ export const generateApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
       signal,
+    }),
+  createRun: (data: GenerateRequest, idempotencyKey: string) =>
+    fetchApi<{ success: boolean; created: boolean; run: Run }>('/runs', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(data),
+      timeout: 20000,
+      retries: 0,
+    }),
+  getRun: (id: string) =>
+    fetchApi<{ success: boolean; run: Run }>(`/runs/${id}`, { timeout: 10000, retries: 0 }),
+  runEvents: (id: string, after: number, signal?: AbortSignal) =>
+    fetch(`${API_BASE}/runs/${id}/events?after=${Math.max(0, after)}`, {
+      headers: { Accept: 'text/event-stream' },
+      signal,
+    }),
+  cancelRun: (id: string) =>
+    fetchApi<{ success: boolean; run: Run }>(`/runs/${id}/cancel`, {
+      method: 'POST',
+      timeout: 10000,
+      retries: 0,
+    }),
+  retryRun: (id: string) =>
+    fetchApi<{ success: boolean; run: Run }>(`/runs/${id}/retry`, {
+      method: 'POST',
+      timeout: 10000,
+      retries: 0,
     }),
 }
 

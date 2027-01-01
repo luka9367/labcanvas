@@ -2,11 +2,12 @@
 
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import generate, elements, projects, settings, gallery, bioicons, assistant, documents, models, references
+from app.api.v1.endpoints import generate, elements, projects, settings, gallery, bioicons, assistant, documents, models, references, runs
 
 api_router = APIRouter()
 
 api_router.include_router(generate.router, prefix="/generate", tags=["generate"])
+api_router.include_router(runs.router, prefix="/runs", tags=["runs"])
 api_router.include_router(elements.router, prefix="/elements", tags=["elements"])
 api_router.include_router(projects.router, prefix="/projects", tags=["projects"])
 api_router.include_router(settings.router, prefix="/settings", tags=["settings"])

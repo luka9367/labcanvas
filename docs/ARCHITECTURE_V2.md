@@ -28,6 +28,20 @@ LabCanvas v0.20 已具备完整产品闭环：工作台、四模式生成、draw
 
 ---
 
+## 0. 实施进展（v0.21，持续更新）
+
+| 能力 | 状态 | 说明 |
+| --- | --- | --- |
+| Run 持久化（SQLite/WAL）与事件日志 | ✅ 已落地 | `services/run_store.py`：`runs` + `run_events`，幂等唯一索引、检查/恢复中断任务 |
+| Durable RunManager（后台执行、取消、重试、错误分类） | ✅ 已落地 | `services/run_manager.py`：信号量限流、协作式取消、`provider_*` 错误分类、`retry_of` 追踪 |
+| `/api/v1/runs` API + 可恢复 SSE | ✅ 已落地 | 创建返回 `202`；`Idempotency-Key`；事件流支持 `Last-Event-ID` / `after` 回放；取消与重试 |
+| 前端编辑器切换 Durable Runs | ✅ 已落地 | 创建 Run → SSE 重连（游标回放）→ 状态确认 → 自动保存；取消按钮调用服务端取消 |
+| 测试 | ✅ 已落地 | `tests/test_runs.py` + `tests/test_api.py` 共 9 条；真实后端草稿生成 E2E 通过 |
+| PostgreSQL/Alembic、对象存储、步骤级 checkpoint、独立 Worker 进程 | ⏳ 下一步（M1 余项） | 当前重启策略为标记 `interrupted` + 可重试，不静默续跑（避免重复计费） |
+| FigureSpec / 编译器、Model Gateway、Eval CI、多租户 | ⏳ M2–M4 | 设计见下文 §3–§6 |
+
+---
+
 ## 2. 现状架构盘点
 
 ### 2.1 现状拓扑
@@ -401,7 +415,7 @@ evaluations(id, target_type, target_id, dataset_id, metrics_jsonb, judge_model, 
 **验收**：主干 CI 全绿；基线报告包含延迟、成功率、缺陷样本清单。
 **预期收益**：停止劣化，后续重构有安全网与对照基线。
 
-### M1 · 持久化与 Durable Runtime（第 2–4 周，P0）
+### M1 · 持久化与 Durable Runtime（第 2–4 周，P0；v0.21 已落地 SQLite Run 内核与 SSE 回放，余项进行中）
 
 **范围**：引入 Postgres + Alembic（dev SQLite）；实现 projects/figures/revisions/assets/runs/steps/events 仓储；对象存储抽象；DB-backed Durable Run Engine（租约、心跳、检查点、重试、取消、outbox）；SSE 事件日志与 `Last-Event-ID` 回放；`Idempotency-Key`；v2 Runs API；前端迁移 TanStack Query + 生成的 OpenAPI client + Run 流订阅；旧 JSON 项目一次性迁移脚本。
 

@@ -11,6 +11,7 @@ LabCanvas 是一个面向科研人员的 AI 图表工作台：输入一段方法
 ## 功能
 
 - **四种生成方式**：自动（AI 选择合适路径）、草稿（可编辑 draw.io XML）、图像（CogView 高保真插图）、组装（结构化拼装）
+- **Durable Runs（v0.21）**：生成任务先落库再执行；支持 `Idempotency-Key` 幂等创建、`Last-Event-ID` / `after` 的 SSE 事件回放、取消、失败分类与重试；服务重启时自动把中断任务标记为 `interrupted`，不静默重复计费
 - **真正可用的编辑器**：draw.io 嵌入编辑器 + 超时兜底与重试；无网络环境或加载失败时给出明确说明，不无限转圈
 - **项目管理**：生成后自动保存到工作台，支持继续编辑、重命名、删除、从项目链接直接打开
 - **导出**：PNG、SVG、draw.io XML；图像模式支持 PNG 下载
@@ -140,9 +141,9 @@ docker run --rm -p 8001:8001 -v labcanvas-data:/app/backend/app/data labcanvas
 ## 测试与构建检查
 
 ```bash
-# 后端接口 / SPA 回退 / 设置掩码 / 项目 CRUD 测试
+# 后端接口 / SPA 回退 / 设置掩码 / 项目 CRUD / Durable Runs 测试
 cd backend
-python -m pytest -q tests/test_api.py
+python -m pytest -q tests/test_api.py tests/test_runs.py
 
 # 前端类型检查 + 生产构建
 cd frontend
@@ -153,7 +154,11 @@ npm run build
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `POST` | `/api/v1/generate/stream` | SSE 流式生成（`auto` / `draft` / `generate` / `assembly`） |
+| `POST` | `/api/v1/generate/stream` | 兼容的直连 SSE 生成（`auto` / `draft` / `generate` / `assembly`） |
+| `POST` | `/api/v1/runs` | 创建持久化生成任务（`202`，支持 `Idempotency-Key`） |
+| `GET` | `/api/v1/runs` / `/api/v1/runs/{id}` | 任务列表 / 状态、结果与错误分类 |
+| `GET` | `/api/v1/runs/{id}/events` | 可恢复 SSE 事件流（`Last-Event-ID` / `after` 回放） |
+| `POST` | `/api/v1/runs/{id}/cancel` / `/retry` | 取消活动任务 / 以新 Run 重试 |
 | `GET / POST` | `/api/v1/projects` | 项目列表 / 新建项目 |
 | `GET / PUT / DELETE` | `/api/v1/projects/{id}` | 获取 / 保存 / 删除项目（含 `diagram_data`） |
 | `GET / POST` | `/api/v1/settings` | 获取（掩码）/ 更新设置 |
@@ -164,6 +169,7 @@ npm run build
 
 ## 已知边界与说明
 
+- **Durable Runs v1**：任务与事件默认持久化在 `backend/app/data/runs.db`（SQLite WAL，已 `.gitignore`），单节点内由后台 asyncio 任务执行。服务重启后，运行中的任务会被标记为 `interrupted` 并可调用 `/retry` 重试（不做步骤级静默续跑，避免重复调用模型）；步骤级检查点、独立 Worker 消费进程、PostgreSQL / 对象存储属于 `docs/ARCHITECTURE_V2.md` 中 M1 的后续工作。
 - **draw.io 编辑器**通过 `embed.diagrams.net` 加载（可用 `VITE_DRAWIO_URL` 覆盖）。若网络不可达，编辑器会在 12 秒后显示明确错误与重试入口，并提示通过右上角「导出」下载 `.drawio` 文件；图像模式不依赖 draw.io。
 - **单租户设计**：项目、设置与 API Key 保存在服务端本地文件中，适合个人或小团队自托管；若要公开多用户访问，请在前面增加身份认证并隔离用户数据。
 - **图库数量**：仓库自带的 `backend/app/static/gallery/` 包含全部参考图；若部署时该目录为空，素材库会展示友好的空状态，仍可使用上传的参考图。
