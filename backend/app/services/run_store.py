@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
+from app.core.config import DATA_DIR
+
 TERMINAL_STATUSES = {"succeeded", "failed", "canceled", "interrupted"}
 ACTIVE_STATUSES = ("queued", "running")
 
@@ -30,8 +32,9 @@ def _json_dumps(value: Any) -> str:
 
 
 class RunStore:
-    def __init__(self, db_path: str | os.PathLike[str]):
-        self.db_path = str(db_path)
+    def __init__(self, db_path: str | os.PathLike[str] | None = None):
+        path = db_path or os.environ.get("LABCANVAS_RUNS_DB") or str(Path(DATA_DIR) / "runs.db")
+        self.db_path = str(path)
         Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 
@@ -84,7 +87,15 @@ class RunStore:
                     ON run_events (run_id, seq);
                 """
             )
+            self._ensure_column(conn, "runs", "client_id", "TEXT")
+            self._ensure_column(conn, "runs", "credits", "INTEGER NOT NULL DEFAULT 0")
             conn.commit()
+
+    @staticmethod
+    def _ensure_column(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:
+        cols = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
 
     @staticmethod
     def _row_to_run(row: sqlite3.Row) -> dict[str, Any]:
@@ -100,6 +111,7 @@ class RunStore:
         payload_hash: str,
         idempotency_key: Optional[str] = None,
         retry_of: Optional[str] = None,
+        client_id: Optional[str] = None,
     ) -> tuple[dict[str, Any], bool]:
         """Create a queued run, or return the existing run for the same idempotency key."""
         with self._connect() as conn:
@@ -121,8 +133,8 @@ class RunStore:
                     """
                     INSERT INTO runs (
                         id, status, prompt, mode, payload_json, payload_hash,
-                        idempotency_key, retry_of, created_at, updated_at
-                    ) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?)
+                        idempotency_key, retry_of, client_id, created_at, updated_at
+                    ) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         run_id,
@@ -132,6 +144,7 @@ class RunStore:
                         payload_hash,
                         idempotency_key,
                         retry_of,
+                        client_id,
                         now,
                         now,
                     ),
@@ -178,6 +191,28 @@ class RunStore:
             conn.commit()
             row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
             return self._row_to_run(row) if row is not None else None
+
+    def charge_run(self, run_id: str, credits: int) -> None:
+        """Record consumed credits on a succeeded run (quota accounting is success-based)."""
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE runs SET credits = ?, updated_at = ? WHERE id = ?",
+                (int(credits), utcnow(), run_id),
+            )
+            conn.commit()
+
+    def usage_today(self, client_id: str) -> int:
+        """Sum credits of succeeded runs for this client since UTC midnight."""
+        day_start = datetime.now(timezone.utc).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        ).isoformat()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(SUM(credits), 0) AS used FROM runs "
+                "WHERE client_id = ? AND status = 'succeeded' AND created_at >= ?",
+                (client_id, day_start),
+            ).fetchone()
+            return int(row["used"]) if row is not None else 0
 
     def append_event(self, run_id: str, data: dict[str, Any]) -> int:
         now = utcnow()

@@ -8,6 +8,7 @@ class GenerateRequest(BaseModel):
     """Request schema for generation."""
     prompt: str = Field(min_length=1, max_length=8000)
     mode: Literal["auto", "draft", "generate", "assembly"] = "auto"
+    model_channel: Literal["cloud", "local", "custom"] = "cloud"
     reference_image: Optional[str] = None  # base64 encoded image
     style_reference: Optional[str] = None
     language: str = "zh"

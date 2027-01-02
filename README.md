@@ -11,6 +11,7 @@ LabCanvas 是一个面向科研人员的 AI 图表工作台：输入一段方法
 ## 功能
 
 - **四种生成方式**：自动（AI 选择合适路径）、草稿（可编辑 draw.io XML）、图像（CogView 高保真插图）、组装（结构化拼装）
+- **会员配额与多源模型通道（v0.29）**：按设备（`X-Client-Id`）配额计费——云端通道（GLM-4-Flash / CogView-3-Flash）每成功 Run 消耗 1 次，免费版 5 次/日、Pro ¥29/月 20 次/日、作者通道不限量；本地通道（Ollama / Cherry Studio AMD 网关的 DeepSeek·Qwen·MiniCPM）与自定义 BYOK 通道 0 次计费且不受额度限制；`GET /api/v1/quota`、`PUT /api/v1/quota/membership`（管理员令牌）；图像生成固定走云端。
 - **评估回归看板（v0.28）**：Planner 模式回归经 Model Gateway 真实调用（未配置 Key 自动回退模板计划并计入回退数），设置页新增模式切换、质量分趋势 sparkline、历史报告与 12 例用例明细，让「评估即门禁」的回归曲线可见。
 - **PPTX 演示文稿导出（v0.27）**：把同一套确定性分层布局编译成一页 16:9 可编辑 PPTX（python-pptx），节点为可改文字的形状、连线为带箭头连接器，支持虚线与边标签；导出菜单新增「PPTX 演示文稿」。
 - **FigureSpec 双向回导与布局优化（v0.26）**：把 draw.io 手工编辑结果反向解析为 `FigureSpec`，校验保真度并重跑质量门禁；两趟重心法（barycenter）最小化连线交叉，再确定性重编译 XML/SVG；编辑器提供一键「校验重排」。
@@ -119,6 +120,11 @@ docker run --rm -p 8001:8001 -v labcanvas-data:/app/backend/app/data labcanvas
 | `LABCANVAS_PROVIDER_CHAIN` | 有序 Provider 故障转移链，逗号分隔（`zhipu` / `openai_compatible` / `ollama`） | `zhipu` |
 | `LABCANVAS_OPENAI_BASE_URL` / `LABCANVAS_OPENAI_API_KEY` / `LABCANVAS_OPENAI_TEXT_MODEL` | OpenAI-compatible 备用 Provider 配置 | 空 / 空 / `gpt-4o-mini` |
 | `LABCANVAS_OLLAMA_BASE_URL` / `LABCANVAS_OLLAMA_TEXT_MODEL` | 本地 Ollama 备用 Provider 配置 | `http://127.0.0.1:11434/v1` / `qwen3.5:2b` |
+| `LABCANVAS_QUOTA_FREE` / `LABCANVAS_QUOTA_PRO` | 云端通道每日额度（免费版 / Pro） | `5` / `20` |
+| `LABCANVAS_AUTHOR_CLIENT_IDS` | 作者设备 ID（逗号分隔，云端不限量） | 空 |
+| `LABCANVAS_ADMIN_TOKEN` | 会员授予接口的管理令牌（未设置则接口 403） | 空 |
+| `LABCANVAS_LOCAL_MODEL_URL` / `_KEY` / `_TEXT_MODEL` | 本地通道模型源（Cherry Studio AMD 网关 / Ollama） | `http://127.0.0.1:23333/v1` / 空 / `minicpm` |
+| `LABCANVAS_CUSTOM_BASE_URL` / `_API_KEY` / `_TEXT_MODEL` / `_IMAGE_MODEL` | 自定义 BYOK 通道（用户自带 API） | 空 |
 
 > 默认仅使用免费模型：文本 / 组件 `glm-4-flash`，图像 `cogview-3-flash`。启用备用 Provider 时会在主 Provider 熔断、重试耗尽或日配额耗尽后自动故障转移，并在用量账本中按 Provider 归因。
 
@@ -175,6 +181,8 @@ npm run build
 | `GET` | `/api/v1/models/health` / `/usage` | Model Gateway 熔断/并发状态与用量账本 |
 | `GET` | `/api/v1/models/providers` | Provider 注册表、故障转移链与就绪状态 |
 | `GET / PUT` | `/api/v1/models/budget` / `/budget/{provider}` | 每日调用/Token 配额查询与持久化更新 |
+| `GET` | `/api/v1/quota` | 当前设备（`X-Client-Id`）的会员等级与每日额度 |
+| `PUT` | `/api/v1/quota/membership` | 管理员授予会员等级（`X-Admin-Token`） |
 | `POST` | `/api/v1/figures/parse` / `/optimize` | draw.io XML 回导 FigureSpec 与质量校验 / 重心法交叉最小化重排 |
 | `POST` | `/api/v1/figures/pptx` | 由 draw.io XML 编译可编辑 16:9 PPTX（`application/vnd…presentationml.presentation`） |
 | `GET / POST` | `/api/v1/projects` | 项目列表 / 新建项目 |

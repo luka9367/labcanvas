@@ -45,6 +45,7 @@ LabCanvas v0.20 已具备完整产品闭环：工作台、四模式生成、draw
 | draw.io 回导 FigureSpec + 两趟重心法布局优化 | ✅ 已落地（v0.26） | `domain/figure/roundtrip.py`、`/api/v1/figures/parse`、`/optimize`；XML → IR → 质量重检 → 交叉最小化 → 重编译，编辑器一键「校验重排」 |
 | PPTX 演示文稿导出（16:9 可编辑形状） | ✅ 已落地（v0.27） | `domain/figure/pptx_export.py`、`POST /api/v1/figures/pptx`；同一 `compute_layout` 编译为带箭头连接器的 PowerPoint 形状，测试用 python-pptx 回读校验 |
 | Planner 回归接入网关 + 评估回归看板 | ✅ 已落地（v0.28） | `evaluation_service.run_evaluation(mode="planner")` 统一走 `get_model_gateway()`，按用例记录 `llm_used / gateway_status / repair_attempts`；设置页新增模式切换、趋势 sparkline、历史报告与用例明细 |
+| 会员配额 + 多源模型通道（cloud/local/BYOK） | ✅ 已落地（v0.29） | `services/membership_store.py`、`quota_service.py`、`channel_service.py`；按设备计费（云端 1 次/成功 Run，本地与 BYOK 0 次），作者通道不限量；`/api/v1/quota` + 管理员授予接口；Run 记账（`runs.credits` 迁移）与 402 拒绝 |
 | VLM Critic、ELK 布局、多租户 | ⏳ M2 余项与 M3–M4 | 设计见下文 §3–§6 |
 
 ---

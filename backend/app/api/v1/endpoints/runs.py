@@ -10,6 +10,8 @@ from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from sse_starlette.sse import EventSourceResponse
 
 from app.schemas.generate import GenerateRequest
+from app.services.membership_store import QuotaExceededError
+from app.services.quota_service import get_quota_service
 from app.services.run_manager import get_run_manager
 from app.services.run_store import TERMINAL_STATUSES
 
@@ -23,6 +25,7 @@ def _public_run(run: dict[str, Any]) -> dict[str, Any]:
         "status": run["status"],
         "prompt": run["prompt"],
         "mode": run["mode"],
+        "model_channel": (run.get("payload") or {}).get("model_channel") or "cloud",
         "result": run.get("result"),
         "error_code": run.get("error_code"),
         "error_message": run.get("error_message"),
@@ -46,12 +49,18 @@ async def create_run(
     request: GenerateRequest,
     response: Response,
     idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
 ):
     """Create a durable run and start executing it in the background."""
     payload = request.model_dump()
     key = (idempotency_key or "").strip()[:128] or None
+    cid = (client_id or "").strip()[:64] or None
     try:
-        run, created = manager.create_run(payload, idempotency_key=key)
+        get_quota_service().ensure_quota(cid or "anonymous", payload)
+        run, created = manager.create_run(payload, idempotency_key=key, client_id=cid)
+    except QuotaExceededError as exc:
+        response.status_code = 402
+        return {"success": False, "error": exc.payload}
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     if created:
@@ -118,12 +127,22 @@ async def cancel_run(run_id: str):
 
 
 @router.post("/{run_id}/retry", status_code=202)
-async def retry_run(run_id: str, response: Response):
+async def retry_run(
+    run_id: str,
+    response: Response,
+    client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
+):
     previous = manager.store.get_run(run_id)
     if previous is None:
         raise HTTPException(status_code=404, detail="Run not found")
     if previous["status"] in ("queued", "running"):
         raise HTTPException(status_code=409, detail="Run is still active")
+    cid = (client_id or "").strip()[:64] or previous.get("client_id")
+    try:
+        get_quota_service().ensure_quota(cid or "anonymous", previous["payload"])
+    except QuotaExceededError as exc:
+        response.status_code = 402
+        return {"success": False, "error": exc.payload}
     run, created = manager.retry(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Run not found")

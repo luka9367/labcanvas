@@ -224,10 +224,11 @@ class LLMService:
         Compatible with OpenAI API format for Zhipu AI.
         """
         model_to_use = model or self.model
-        is_free, reason = await check_model_free(model_to_use)
-        if not is_free:
-            _audit_api_call(model_to_use, "chat/completions", "blocked")
-            raise ValueError(reason)
+        if not getattr(self, "allow_any_model", False):
+            is_free, reason = await check_model_free(model_to_use)
+            if not is_free:
+                _audit_api_call(model_to_use, "chat/completions", "blocked")
+                raise ValueError(reason)
 
         _audit_api_call(model_to_use, "chat/completions", "allowed")
         url = f"{self.base_url}/chat/completions"
@@ -292,10 +293,11 @@ class LLMService:
         Supports negative_prompt for quality control.
         """
         model_to_use = model or self.image_model
-        is_free, reason = await check_model_free(model_to_use)
-        if not is_free:
-            _audit_api_call(model_to_use, "images/generations", "blocked")
-            raise ValueError(reason)
+        if not getattr(self, "allow_any_model", False):
+            is_free, reason = await check_model_free(model_to_use)
+            if not is_free:
+                _audit_api_call(model_to_use, "images/generations", "blocked")
+                raise ValueError(reason)
 
         _audit_api_call(model_to_use, "images/generations", "allowed")
         url = f"{self.base_url}/images/generations"

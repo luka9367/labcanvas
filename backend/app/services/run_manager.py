@@ -74,12 +74,14 @@ class RunManager:
         payload: dict[str, Any],
         idempotency_key: Optional[str] = None,
         retry_of: Optional[str] = None,
+        client_id: Optional[str] = None,
     ) -> tuple[dict[str, Any], bool]:
         return self.store.create_run(
             payload=payload,
             payload_hash=payload_hash(payload),
             idempotency_key=idempotency_key,
             retry_of=retry_of,
+            client_id=client_id,
         )
 
     def launch(self, run_id: str) -> None:
@@ -97,7 +99,7 @@ class RunManager:
             return
 
         # Lazy imports keep unit tests free from provider dependencies.
-        from app.services.llm_service import LLMService
+        from app.services.channel_service import resolve_channel_service
         from app.services.pipeline.base import PipelineContext, PipelineMode
         from app.services.pipeline.factory import create_pipeline
 
@@ -116,7 +118,7 @@ class RunManager:
             style_reference=payload.get("style_reference"),
             language=str(payload.get("language") or "zh"),
         )
-        pipeline = create_pipeline(mode, LLMService())
+        pipeline = create_pipeline(mode, resolve_channel_service(payload))
         async for chunk in pipeline.execute_stream(context):
             yield chunk
 
@@ -171,6 +173,12 @@ class RunManager:
                 result_json=json.dumps(final_result, ensure_ascii=False),
                 ended_at=now,
             )
+            try:
+                from app.services.quota_service import credits_for_payload
+
+                self.store.charge_run(run_id, credits_for_payload(run["payload"]))
+            except Exception:  # pragma: no cover - quota accounting must not break runs
+                logger.exception("Failed to charge quota for run %s", run_id)
 
     async def _run(self, run_id: str) -> None:
         try:
@@ -237,7 +245,9 @@ class RunManager:
         previous = self.store.get_run(run_id)
         if previous is None:
             return None, False
-        return self.create_run(previous["payload"], idempotency_key=None, retry_of=run_id)
+        return self.create_run(
+            previous["payload"], idempotency_key=None, retry_of=run_id, client_id=previous.get("client_id")
+        )
 
     def recover_interrupted(self) -> int:
         return self.store.recover_interrupted()
