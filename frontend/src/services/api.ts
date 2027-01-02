@@ -14,6 +14,7 @@ import type {
   SettingsPayload,
   TestConnectionResponse,
   Run,
+  EvalHistoryRow,
   EvalReport,
   FigureOptimizeResponse,
   FigureParseResponse,
@@ -296,12 +297,13 @@ export const referencesApi = {
 
 export const evalApi = {
   latest: () => fetchApi<{ report: EvalReport | null }>('/evals/latest', { timeout: 10000 }),
-  list: () => fetchApi<{ reports: EvalReport[] }>('/evals', { timeout: 10000 }),
+  get: (id: string) => fetchApi<EvalReport>(`/evals/${encodeURIComponent(id)}`, { timeout: 10000 }),
+  list: (limit = 12) => fetchApi<{ reports: EvalHistoryRow[] }>(`/evals?limit=${limit}`, { timeout: 10000 }),
   run: (mode: 'compiler' | 'planner' = 'compiler') =>
     fetchApi<EvalReport>('/evals', {
       method: 'POST',
       body: JSON.stringify({ mode }),
-      timeout: 120000,
+      timeout: 180000,
       retries: 0,
     }),
 }

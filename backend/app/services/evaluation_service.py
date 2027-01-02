@@ -22,6 +22,7 @@ from typing import Any, Optional
 
 from app.domain.figure.spec import FigureSpec, spec_from_plan
 from app.domain.prompt.registry import get_prompt
+from app.services.model_gateway import get_model_gateway
 
 GOLDEN_SET_PATH = Path(
     os.environ.get("LABCANVAS_GOLDEN_SET")
@@ -153,24 +154,36 @@ async def run_evaluation(
     cases = load_golden_cases()
     pipeline = None
     if mode == "planner":
-        from app.services.llm_service import LLMService
         from app.services.pipeline.base import PipelineContext, PipelineMode
         from app.services.pipeline.draft_pipeline import DraftPipeline
 
-        llm = LLMService()
-        pipeline = DraftPipeline(llm)
+        # Planner mode must honour the same gateway policies as production runs.
+        pipeline = DraftPipeline(get_model_gateway())
 
     results = []
     for case in cases:
         if mode == "compiler":
-            plan = case["plan"]
-        else:
-            context = PipelineContext(
-                prompt=case["prompt"], mode=PipelineMode.DRAFT, language="zh"
-            )
-            assert pipeline is not None
+            results.append(evaluate_case(case, case["plan"]))
+            continue
+        context = PipelineContext(
+            prompt=case["prompt"], mode=PipelineMode.DRAFT, language="zh"
+        )
+        assert pipeline is not None
+        meta: dict[str, Any] = {}
+        try:
             plan = await pipeline._generate_plan(context)
-        results.append(evaluate_case(case, plan))
+        except Exception as exc:  # gateway-level failure: keep the report complete
+            plan = {}
+            meta = {"status": "error", "error": str(exc)[:200]}
+        meta = {**getattr(pipeline, "plan_meta", {}), **meta}
+        result = evaluate_case(case, plan or {"nodes": []})
+        result["llm_used"] = meta.get("status") != "fallback" and meta.get("status") != "error"
+        result["gateway_status"] = str(meta.get("status") or "ok")
+        if meta.get("error"):
+            result["issues"].append(f"规划器异常：{meta['error']}")
+        if meta.get("repair_attempts"):
+            result["repair_attempts"] = meta["repair_attempts"]
+        results.append(result)
 
     count = len(results)
     summary = {
@@ -182,6 +195,8 @@ async def run_evaluation(
         "edge_recall": round(sum(item["edge_recall"] for item in results) / max(1, count), 3),
         "xml_valid_rate": round(sum(1 for item in results if item["xml_valid"]) / max(1, count), 3),
         "total_overlaps": sum(item["overlaps"] for item in results),
+        "llm_cases": sum(1 for item in results if item.get("llm_used")),
+        "fallback_cases": sum(1 for item in results if not item.get("llm_used")),
     }
     report: dict[str, Any] = {
         "id": str(uuid.uuid4()),
@@ -214,7 +229,8 @@ def main() -> None:
             f"({report['summary']['pass_rate']:.0%}) | quality {report['summary']['avg_quality']} "
             f"| node recall {report['summary']['node_recall']:.0%} "
             f"| edge recall {report['summary']['edge_recall']:.0%} "
-            f"| gate {'PASS' if report['gate']['passed'] else 'FAIL'}"
+            + (f"| llm {report['summary']['llm_cases']} " if report["mode"] == "planner" else "")
+            + f"| gate {'PASS' if report['gate']['passed'] else 'FAIL'}"
         )
         for failure in report["gate"]["failures"]:
             print("  - " + failure)

@@ -20,7 +20,7 @@ import { evalApi, modelsApi, settingsApi } from '../services/api'
 import { useApp } from '../contexts/AppContext'
 import { useToast } from '../components/Toast'
 import ConfirmDialog from '../components/ConfirmDialog'
-import type { BudgetStatus, EvalReport, GatewayProviders, ModelHealth, Settings } from '../types'
+import type { BudgetStatus, EvalHistoryRow, EvalReport, GatewayProviders, ModelHealth, Settings } from '../types'
 
 interface TestResult {
   ok: boolean
@@ -86,6 +86,9 @@ export default function SettingsPage() {
   const [benchmark, setBenchmark] = useState<EvalReport | null>(null)
   const [benchmarkLoading, setBenchmarkLoading] = useState(true)
   const [runningBenchmark, setRunningBenchmark] = useState(false)
+  const [benchmarkMode, setBenchmarkMode] = useState<'compiler' | 'planner'>('compiler')
+  const [evalHistory, setEvalHistory] = useState<EvalHistoryRow[]>([])
+  const [caseDetailOpen, setCaseDetailOpen] = useState(false)
   const [gateway, setGateway] = useState<ModelHealth | null>(null)
   const [providers, setProviders] = useState<GatewayProviders | null>(null)
   const [budgets, setBudgets] = useState<Record<string, BudgetStatus>>({})
@@ -148,8 +151,12 @@ export default function SettingsPage() {
   const loadBenchmark = async () => {
     setBenchmarkLoading(true)
     try {
-      const response = await evalApi.latest()
-      setBenchmark(response.report || null)
+      const [latest, history] = await Promise.all([
+        evalApi.latest(),
+        evalApi.list(12).catch(() => ({ reports: [] as EvalHistoryRow[] })),
+      ])
+      setBenchmark(latest.report || null)
+      setEvalHistory(history.reports || [])
     } catch {
       /* keep empty state */
     } finally {
@@ -157,12 +164,28 @@ export default function SettingsPage() {
     }
   }
 
+  const openHistoryReport = async (id: string) => {
+    try {
+      const report = await evalApi.get(id)
+      setBenchmark(report)
+      setCaseDetailOpen(false)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '读取评估报告失败')
+    }
+  }
+
   const runBenchmark = async () => {
     setRunningBenchmark(true)
     try {
-      const report = await evalApi.run('compiler')
+      const report = await evalApi.run(benchmarkMode)
       setBenchmark(report)
-      toast.success(report.gate.passed ? '编译器基准通过' : '编译器基准未通过，请检查门禁报告')
+      setCaseDetailOpen(false)
+      toast.success(
+        report.gate.passed
+          ? `${benchmarkMode === 'compiler' ? '编译器' : '规划器'}基准通过（${report.summary.passed}/${report.summary.cases}）`
+          : '基准未通过，请检查门禁报告'
+      )
+      await loadBenchmark()
     } catch (error) {
       toast.error(error instanceof Error ? `基准运行失败：${error.message}` : '基准运行失败')
     } finally {
@@ -442,7 +465,7 @@ export default function SettingsPage() {
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="eyebrow">Golden-set eval</p>
-                <h2 className="mt-1.5 text-[13px] font-extrabold text-ink">FigureSpec 编译器基准</h2>
+                <h2 className="mt-1.5 text-[13px] font-extrabold text-ink">评估回归看板</h2>
               </div>
               <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${benchmark?.gate.passed ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-line bg-paper text-ink-soft'}`}>
                 <Activity className="h-3 w-3" />
@@ -450,17 +473,36 @@ export default function SettingsPage() {
               </span>
             </div>
 
+            <div className="mt-3 grid grid-cols-2 gap-1.5">
+              {([
+                ['compiler', '编译器', '确定性 · 零 API 成本'],
+                ['planner', '规划器', '走网关 · 真实回归'],
+              ] as const).map(([value, label, hint]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setBenchmarkMode(value)}
+                  className={`rounded-xl border px-2.5 py-1.5 text-left transition ${
+                    benchmarkMode === value ? 'border-accent bg-accent/5' : 'border-line bg-paper/40 hover:border-ink-muted/40'
+                  }`}
+                >
+                  <span className="block text-[11px] font-bold text-ink">{label}</span>
+                  <span className="mt-0.5 block text-[9px] leading-3 text-ink-muted">{hint}</span>
+                </button>
+              ))}
+            </div>
+
             {benchmarkLoading ? (
               <div className="mt-4 flex items-center gap-2 text-xs text-ink-soft">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
-                正在读取最近一次评估…
+                正在读取评估报告…
               </div>
             ) : benchmark ? (
               <>
-                <p className="mt-2 font-mono text-[10px] leading-4 text-ink-muted">
+                <p className="mt-3 font-mono text-[10px] leading-4 text-ink-muted">
                   {benchmark.dataset} · {benchmark.mode} · {benchmark.prompt_version}
                 </p>
-                <div className="mt-3.5 grid grid-cols-2 gap-2">
+                <div className="mt-2.5 grid grid-cols-2 gap-2">
                   {[
                     ['通过率', `${Math.round(benchmark.summary.pass_rate * 100)}%`],
                     ['平均质量', `${benchmark.summary.avg_quality}`],
@@ -473,24 +515,128 @@ export default function SettingsPage() {
                     </div>
                   ))}
                 </div>
-                <p className="mt-3 text-[10.5px] leading-4 text-ink-muted">
+                <p className="mt-2.5 text-[10.5px] leading-4 text-ink-muted">
                   {benchmark.summary.passed}/{benchmark.summary.cases} 例通过 · {benchmark.summary.total_overlaps} 处重叠 · {new Date(benchmark.created_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}
+                  {benchmark.mode === 'planner' && (
+                    <> · 网关回归 {benchmark.summary.llm_cases ?? 0} 例 / 回退 {benchmark.summary.fallback_cases ?? 0} 例</>
+                  )}
                 </p>
+                {benchmark.gate.failures.length > 0 && (
+                  <ul className="mt-2 space-y-1">
+                    {benchmark.gate.failures.map((failure) => (
+                      <li key={failure} className="text-[10px] leading-4 text-amber-700">· {failure}</li>
+                    ))}
+                  </ul>
+                )}
+
+                {evalHistory.length > 1 && (
+                  <div className="mt-3.5 rounded-xl border border-line bg-paper/40 px-3 pt-2.5 pb-1.5">
+                    <div className="font-mono text-[9px] uppercase tracking-[0.1em] text-ink-muted">
+                      近 {evalHistory.length} 次平均质量分
+                    </div>
+                    <svg viewBox="0 0 240 44" className="mt-1 h-11 w-full" role="img" aria-label="质量分趋势">
+                      {(() => {
+                        const points = [...evalHistory].reverse()
+                        const values = points.map((row) => row.summary.avg_quality)
+                        const min = Math.min(...values, 85)
+                        const max = Math.max(...values, 100)
+                        const step = values.length > 1 ? 220 / (values.length - 1) : 0
+                        const coords = values.map((value, index) => [
+                          10 + index * step,
+                          38 - ((value - min) / Math.max(1, max - min)) * 30,
+                        ])
+                        return (
+                          <>
+                            <polyline
+                              points={coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}
+                              fill="none" stroke="#2D48F5" strokeWidth="1.8" strokeLinecap="round"
+                            />
+                            {coords.map(([x, y], index) => (
+                              <circle key={index} cx={x} cy={y} r="2.1" fill={points[index].gate_passed ? '#2D48F5' : '#D9822B'} />
+                            ))}
+                          </>
+                        )
+                      })()}
+                    </svg>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setCaseDetailOpen((open) => !open)}
+                  className="btn-ghost mt-3 w-full justify-between px-2 py-1.5 text-[11px] text-ink-soft"
+                >
+                  <span>用例明细（{benchmark.summary.cases}）</span>
+                  <ChevronDown className={`h-3.5 w-3.5 transition ${caseDetailOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {caseDetailOpen && benchmark.cases && (
+                  <div className="mt-1.5 space-y-1">
+                    {benchmark.cases.map((item) => (
+                      <div key={item.id} className="rounded-lg border border-line/70 bg-paper/40 px-2.5 py-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[10.5px] font-bold text-ink" title={item.title}>{item.title}</span>
+                          <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${item.passed ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                            {item.passed ? '通过' : '未过'}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 font-mono text-[9px] text-ink-muted">
+                          质量 {item.quality_score} · 节点 {Math.round(item.node_recall * 100)}% · 连接 {Math.round(item.edge_recall * 100)}%
+                        </div>
+                        {item.issues.length > 0 && (
+                          <p className="mt-0.5 truncate text-[9.5px] text-amber-700" title={item.issues.join('；')}>
+                            {item.issues[0]}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </>
             ) : (
               <p className="mt-3 text-[12px] leading-5 text-ink-soft">
-                尚无基准报告。运行 12 例学术图表 Golden Set，验证 XML、布局、节点/连接召回与质量门禁。
+                尚无评估报告。运行 12 例学术图表 Golden Set，验证 XML、布局、节点/连接召回与质量门禁。
               </p>
             )}
+
+            {evalHistory.length > 0 && (
+              <div className="mt-3 border-t border-line/70 pt-2.5">
+                <div className="font-mono text-[9px] uppercase tracking-[0.1em] text-ink-muted">历史报告</div>
+                <div className="mt-1.5 space-y-1">
+                  {evalHistory.slice(0, 4).map((row) => (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() => void openHistoryReport(row.id)}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-paper"
+                    >
+                      <span className="truncate text-[10px] text-ink-soft">
+                        {new Date(row.created_at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}
+                        {' · '}{row.mode === 'compiler' ? '编译器' : '规划器'} · {row.prompt_version}
+                      </span>
+                      <span className={`flex shrink-0 items-center gap-1 font-mono text-[10px] font-bold ${row.gate_passed ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {Math.round(row.summary.pass_rate * 100)}%
+                        <span className={`h-1.5 w-1.5 rounded-full ${row.gate_passed ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => void runBenchmark()}
               disabled={runningBenchmark}
-              className="btn-secondary mt-4 w-full text-xs"
+              className="btn-secondary mt-3.5 w-full text-xs"
             >
               {runningBenchmark ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Activity className="h-3.5 w-3.5" />}
-              {runningBenchmark ? '正在运行基准…' : '运行编译器基准'}
+              {runningBenchmark ? '正在运行基准…' : `运行${benchmarkMode === 'compiler' ? '编译器' : '规划器'}基准`}
             </button>
+            {benchmarkMode === 'planner' && (
+              <p className="mt-1.5 text-[9.5px] leading-3.5 text-ink-muted">
+                规划器模式经 Model Gateway 调用免费 GLM-4-Flash；未配置 Key 时自动回退模板计划并计入回退。
+              </p>
+            )}
           </section>
 
           <section className="card p-5">

@@ -87,7 +87,7 @@ async def create_evaluation(request: EvalRunRequest):
 async def list_evaluations(limit: int = Query(10, ge=1, le=50)):
     _ensure_dir()
     reports: list[dict] = []
-    for path in sorted(REPORTS_DIR.glob("*.json"), reverse=True):
+    for path in sorted(REPORTS_DIR.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
         try:
             reports.append(_summary_of(json.loads(path.read_text(encoding="utf-8"))))
         except (ValueError, OSError, KeyError):
@@ -100,10 +100,10 @@ async def list_evaluations(limit: int = Query(10, ge=1, le=50)):
 @router.get("/latest")
 async def get_latest_evaluation():
     _ensure_dir()
-    paths = sorted(REPORTS_DIR.glob("*.json"), reverse=True)
+    paths = sorted(REPORTS_DIR.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True)
     for path in paths:
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            return {"report": json.loads(path.read_text(encoding="utf-8"))}
         except (ValueError, OSError):
             continue
     return {"report": None}

@@ -44,7 +44,8 @@ LabCanvas v0.20 已具备完整产品闭环：工作台、四模式生成、draw
 | Multi-Provider 链、故障转移与持久化日配额 | ✅ 已落地（v0.25） | `services/gateway_router.py`、`gateway_breaker.py`、`model_budget_store.py`；Provider 注册表（`zhipu` / `openai_compatible` / `ollama`）、按 Provider 独立熔断/并发池、SQLite 日配额与按 Provider 用量归因；`/api/v1/models/providers`、`/budget` |
 | draw.io 回导 FigureSpec + 两趟重心法布局优化 | ✅ 已落地（v0.26） | `domain/figure/roundtrip.py`、`/api/v1/figures/parse`、`/optimize`；XML → IR → 质量重检 → 交叉最小化 → 重编译，编辑器一键「校验重排」 |
 | PPTX 演示文稿导出（16:9 可编辑形状） | ✅ 已落地（v0.27） | `domain/figure/pptx_export.py`、`POST /api/v1/figures/pptx`；同一 `compute_layout` 编译为带箭头连接器的 PowerPoint 形状，测试用 python-pptx 回读校验 |
-| VLM Critic、Planner 模式回归看板、ELK 布局、多租户 | ⏳ M2 余项与 M3–M4 | 设计见下文 §3–§6 |
+| Planner 回归接入网关 + 评估回归看板 | ✅ 已落地（v0.28） | `evaluation_service.run_evaluation(mode="planner")` 统一走 `get_model_gateway()`，按用例记录 `llm_used / gateway_status / repair_attempts`；设置页新增模式切换、趋势 sparkline、历史报告与用例明细 |
+| VLM Critic、ELK 布局、多租户 | ⏳ M2 余项与 M3–M4 | 设计见下文 §3–§6 |
 
 ---
 

@@ -11,6 +11,7 @@ LabCanvas 是一个面向科研人员的 AI 图表工作台：输入一段方法
 ## 功能
 
 - **四种生成方式**：自动（AI 选择合适路径）、草稿（可编辑 draw.io XML）、图像（CogView 高保真插图）、组装（结构化拼装）
+- **评估回归看板（v0.28）**：Planner 模式回归经 Model Gateway 真实调用（未配置 Key 自动回退模板计划并计入回退数），设置页新增模式切换、质量分趋势 sparkline、历史报告与 12 例用例明细，让「评估即门禁」的回归曲线可见。
 - **PPTX 演示文稿导出（v0.27）**：把同一套确定性分层布局编译成一页 16:9 可编辑 PPTX（python-pptx），节点为可改文字的形状、连线为带箭头连接器，支持虚线与边标签；导出菜单新增「PPTX 演示文稿」。
 - **FigureSpec 双向回导与布局优化（v0.26）**：把 draw.io 手工编辑结果反向解析为 `FigureSpec`，校验保真度并重跑质量门禁；两趟重心法（barycenter）最小化连线交叉，再确定性重编译 XML/SVG；编辑器提供一键「校验重排」。
 - **Multi-Provider Gateway（v0.25）**：在 v0.24 网关之上增加 Provider 注册表与有序故障转移链（`zhipu` / `openai_compatible` / `ollama`，通过 `LABCANVAS_PROVIDER_CHAIN` 编排）、按 Provider 独立的熔断器与并发池、SQLite 持久化每日调用/Token 配额（超额自动切下一 Provider），以及 `/api/v1/models/providers`、`/budget` 与设置页配额面板。

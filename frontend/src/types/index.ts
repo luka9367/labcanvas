@@ -166,6 +166,23 @@ export interface EvalSummary {
   edge_recall: number
   xml_valid_rate: number
   total_overlaps: number
+  llm_cases?: number
+  fallback_cases?: number
+}
+
+export interface EvalCaseResult {
+  id: string
+  title: string
+  category: string
+  passed: boolean
+  quality_score: number
+  node_recall: number
+  edge_recall: number
+  layout_ok: boolean
+  issues: string[]
+  llm_used?: boolean
+  gateway_status?: string
+  repair_attempts?: number
 }
 
 export interface EvalReport {
@@ -177,6 +194,18 @@ export interface EvalReport {
   prompt_hash: string
   summary: EvalSummary
   gate: { passed: boolean; thresholds: Record<string, number>; failures: string[] }
+  cases?: EvalCaseResult[]
+}
+
+export interface EvalHistoryRow {
+  id: string
+  created_at: string
+  dataset: string
+  mode: 'compiler' | 'planner'
+  prompt_version: string
+  prompt_hash: string
+  summary: EvalSummary
+  gate_passed: boolean
 }
 
 export interface ModelHealth {
