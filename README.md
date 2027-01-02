@@ -11,6 +11,7 @@ LabCanvas 是一个面向科研人员的 AI 图表工作台：输入一段方法
 ## 功能
 
 - **四种生成方式**：自动（AI 选择合适路径）、草稿（可编辑 draw.io XML）、图像（CogView 高保真插图）、组装（结构化拼装）
+- **PPTX 演示文稿导出（v0.27）**：把同一套确定性分层布局编译成一页 16:9 可编辑 PPTX（python-pptx），节点为可改文字的形状、连线为带箭头连接器，支持虚线与边标签；导出菜单新增「PPTX 演示文稿」。
 - **FigureSpec 双向回导与布局优化（v0.26）**：把 draw.io 手工编辑结果反向解析为 `FigureSpec`，校验保真度并重跑质量门禁；两趟重心法（barycenter）最小化连线交叉，再确定性重编译 XML/SVG；编辑器提供一键「校验重排」。
 - **Multi-Provider Gateway（v0.25）**：在 v0.24 网关之上增加 Provider 注册表与有序故障转移链（`zhipu` / `openai_compatible` / `ollama`，通过 `LABCANVAS_PROVIDER_CHAIN` 编排）、按 Provider 独立的熔断器与并发池、SQLite 持久化每日调用/Token 配额（超额自动切下一 Provider），以及 `/api/v1/models/providers`、`/budget` 与设置页配额面板。
 - **Model Gateway（v0.24）**：统一收束所有模型调用，具备指数退避快速重试、并发上限、熔断/半开探测、结构化 JSON 输出校验与自动修复、按 Run/Request 关联的 token/延迟/错误账本；`/api/v1/models/health` 与设置页可实时查看网关状态。
@@ -19,7 +20,7 @@ LabCanvas 是一个面向科研人员的 AI 图表工作台：输入一段方法
 - **Durable Runs（v0.21）**：生成任务先落库再执行；支持 `Idempotency-Key` 幂等创建、`Last-Event-ID` / `after` 的 SSE 事件回放、取消、失败分类与重试；服务重启时自动把中断任务标记为 `interrupted`，不静默重复计费
 - **真正可用的编辑器**：draw.io 嵌入编辑器 + 超时兜底与重试；无网络环境或加载失败时给出明确说明，不无限转圈
 - **项目管理**：生成后自动保存到工作台，支持继续编辑、重命名、删除、从项目链接直接打开
-- **导出**：PNG、SVG、draw.io XML；图像模式支持 PNG 下载
+- **导出**：PNG、SVG、draw.io XML、PPTX 演示文稿；图像模式支持 PNG 下载
 - **参考图**：从内置参考图库 / 论文图库中选择，或上传自己的参考图（PNG / JPG / WebP，≤ 8 MB）
 - **素材库**：按分类、关键词筛选；预览论文插图与元数据；管理上传的参考图
 - **设置**：API Key 仅保存在服务端并以掩码回显；支持测试连接、清除密钥
@@ -174,6 +175,7 @@ npm run build
 | `GET` | `/api/v1/models/providers` | Provider 注册表、故障转移链与就绪状态 |
 | `GET / PUT` | `/api/v1/models/budget` / `/budget/{provider}` | 每日调用/Token 配额查询与持久化更新 |
 | `POST` | `/api/v1/figures/parse` / `/optimize` | draw.io XML 回导 FigureSpec 与质量校验 / 重心法交叉最小化重排 |
+| `POST` | `/api/v1/figures/pptx` | 由 draw.io XML 编译可编辑 16:9 PPTX（`application/vnd…presentationml.presentation`） |
 | `GET / POST` | `/api/v1/projects` | 项目列表 / 新建项目 |
 | `GET / PUT / DELETE` | `/api/v1/projects/{id}` | 获取 / 保存 / 删除项目（含 `diagram_data`） |
 | `GET / POST` | `/api/v1/settings` | 获取（掩码）/ 更新设置 |

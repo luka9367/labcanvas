@@ -51,6 +51,32 @@ async function readErrorMessage(response: Response): Promise<string> {
   return `请求失败（HTTP ${response.status}）`
 }
 
+async function fetchBlob(url: string, options?: RequestInit & { timeout?: number }): Promise<Blob> {
+  const timeout = options?.timeout ?? DEFAULT_TIMEOUT
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), timeout)
+  try {
+    const response = await fetch(`${API_BASE}${url}`, {
+      ...options,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...options?.headers,
+      },
+    })
+    if (!response.ok) throw new ApiError(await readErrorMessage(response), response.status)
+    return await response.blob()
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new ApiError('请求超时，请检查网络连接后重试')
+    }
+    throw new ApiError(error instanceof Error ? error.message : String(error))
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
 async function fetchApi<T = any>(
   url: string,
   options?: RequestInit & { timeout?: number; retries?: number }
@@ -240,6 +266,11 @@ export const figuresApi = {
     method: 'POST',
     body: JSON.stringify({ spec }),
     timeout: 20000,
+  }),
+  pptx: (xml: string) => fetchBlob('/figures/pptx', {
+    method: 'POST',
+    body: JSON.stringify({ xml }),
+    timeout: 30000,
   }),
 }
 

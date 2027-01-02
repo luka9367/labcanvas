@@ -12,6 +12,7 @@ import {
   Image as ImageIcon,
   Library,
   Loader2,
+  Presentation,
   Puzzle,
   Save,
   Sparkles,
@@ -723,7 +724,7 @@ export default function EditorPage() {
     }
   }
 
-  const handleExport = async (format: 'png' | 'svg' | 'xml') => {
+  const handleExport = async (format: 'png' | 'svg' | 'xml' | 'pptx') => {
     setExportOpen(false)
     const fileName = sanitizeFileName(projectName === DEFAULT_NAME ? deriveProjectName(prompt) : projectName)
     try {
@@ -741,6 +742,22 @@ export default function EditorPage() {
         }
         downloadBlob(new Blob([targetXml], { type: 'application/xml;charset=utf-8' }), `${fileName}.drawio`)
         toast.success('已导出 .drawio 文件')
+        return
+      }
+
+      if (format === 'pptx') {
+        let targetXml = xml
+        if (canUseDrawio) {
+          const liveXml = await editorRef.current!.getXml()
+          if (liveXml && liveXml.trim()) targetXml = liveXml
+        }
+        if (!targetXml) {
+          toast.info('PPTX 导出需要可编辑流程图（草稿 / 组装模式），图像模式暂不支持')
+          return
+        }
+        const blob = await figuresApi.pptx(targetXml)
+        downloadBlob(blob, `${fileName}.pptx`)
+        toast.success('已导出 PPTX 演示文稿')
         return
       }
 
@@ -891,6 +908,18 @@ export default function EditorPage() {
                     <span>
                       <span className="block text-xs font-bold text-ink">draw.io XML</span>
                       <span className="mt-0.5 block text-[10.5px] leading-4 text-ink-muted">保留全部可编辑结构</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleExport('pptx')}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-paper"
+                  >
+                    <Presentation className="mt-0.5 h-4 w-4 text-ink-soft" />
+                    <span>
+                      <span className="block text-xs font-bold text-ink">PPTX 演示文稿</span>
+                      <span className="mt-0.5 block text-[10.5px] leading-4 text-ink-muted">16:9 可编辑形状，组会即用</span>
                     </span>
                   </button>
                 </div>

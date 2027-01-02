@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 PROJECT_NAME = "LabCanvas"
-VERSION = "0.26.0"
+VERSION = "0.27.0"
 API_V1_PREFIX = "/api/v1"
 
 # 生产环境可设置 CORS_ALLOW_ALL=true 允许所有来源（适合公网部署）

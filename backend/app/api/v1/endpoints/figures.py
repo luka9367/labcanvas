@@ -1,14 +1,19 @@
-"""FigureSpec round-trip parsing and deterministic layout optimisation endpoints."""
+"""FigureSpec round-trip parsing, layout optimisation and PPTX export endpoints."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from app.domain.figure.compiler import compile_drawio, compile_svg
+from app.domain.figure.pptx_export import compile_pptx
 from app.domain.figure.quality import lint_figure
-from app.domain.figure.roundtrip import optimize_spec, parse_and_lint
+from app.domain.figure.roundtrip import optimize_spec, parse_and_lint, spec_from_drawio
 from app.domain.figure.spec import spec_from_plan
+
+router = APIRouter()
+
+PPTX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
 router = APIRouter()
 
@@ -49,3 +54,18 @@ async def optimize_figure(payload: FigureOptimizeRequest):
         "svg": svg,
         "quality": lint_figure(optimized, drawio_xml, svg, repairs),
     }
+
+
+@router.post("/pptx")
+async def export_figure_pptx(payload: FigureXmlRequest):
+    """Export an editable 16:9 PowerPoint slide compiled from draw.io XML."""
+    try:
+        spec, _repairs = spec_from_drawio(payload.xml)
+        data = compile_pptx(spec)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return Response(
+        content=data,
+        media_type=PPTX_MEDIA_TYPE,
+        headers={"Content-Disposition": 'attachment; filename="labcanvas-figure.pptx"'},
+    )
